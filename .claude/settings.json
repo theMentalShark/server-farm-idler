@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)", "Bash(npm i:*)", "Bash(npm run:*)", "Bash(npm test:*)", "Bash(npm ls:*)",
+      "Bash(npx vite:*)", "Bash(npx vitest:*)", "Bash(npx tsc:*)", "Bash(npx tsx:*)", "Bash(npx playwright:*)",
+      "Bash(node:*)",
+      "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)",
+      "Bash(git checkout:*)", "Bash(git switch:*)", "Bash(git branch:*)", "Bash(git tag:*)", "Bash(git stash:*)"
+    ],
+    "deny": [
+      "Bash(git push:*)", "Bash(git remote:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
+      "Bash(npm publish:*)", "Bash(rm -rf:*)", "Bash(Remove-Item:*)"
+    ]
+  }
+}

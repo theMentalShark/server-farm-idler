@@ -221,7 +221,7 @@ Tasks: scaffold; RNG and formatter; tables for tiers 1 to 5; `step`, `apply`, `d
 **Scope:** Phases 0 and 1, then Phase 2 only if every Phase 0 and 1 check passes. Then stop. Phases 3 to 7 wait, because they build on pacing that a person should play first.
 
 1. Work on branch `overnight`. Never push, publish, deploy or touch files outside the project.
-2. Never edit or commit `camviewer/` or `homeguide/`. They are unrelated and listed in `.gitignore`.
+2. Stay inside this folder. `camviewer/` and `homeguide/` sit in the parent folder and are unrelated; never touch them.
 3. Commit after each task that passes `npm run check` (types, unit tests, sim, build). Never commit a failing state as done.
 4. After each commit update `PROGRESS.md`: done, next step, known problems, exact resume command. A fresh session must be able to continue from it alone.
 5. Ambiguous point: take the simpler option, log it in `DECISIONS.md`, continue.
