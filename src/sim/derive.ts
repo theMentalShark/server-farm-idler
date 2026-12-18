@@ -93,32 +93,38 @@ export function billsFor(state: GameState, s: MachineStats, powerW: number, fx: 
 const STAGES: Exclude<Stage, 'heat'>[] = ['demand', 'network', 'memory', 'compute'];
 const capsOf = (j: JobResult) => [j.demand, j.networkCap, j.memoryCap, j.computeCap];
 
+export type Util = Record<Exclude<Stage, 'heat'>, number>;
+
 /**
- * The stage whose removal would raise income the most. With a single job this is the
- * smallest capacity. Ties go in the order demand, network, memory, compute.
+ * How full each stage is, 0 to 1, averaged over the running jobs and weighted by what they earn.
+ * A job uses its stage at throughput / capacity, so a stage that stops a job is at 100%. The
+ * bottleneck is the fullest stage, and the same numbers are shown in the schematic, so the
+ * highlight and the boxes always agree. With one job this is simply its smallest capacity.
  */
-export function pickBottleneck(jobs: JobResult[]): Exclude<Stage, 'heat'> {
-  const total = jobs.reduce((a, j) => a + j.income, 0);
-  const weight = (j: JobResult) => (total > 0 ? j.price : 1);
-  const income = (skip: number) =>
-    jobs.reduce((a, j) => a + weight(j) * Math.min(...capsOf(j).filter((_, i) => i !== skip)), 0);
-  const base = jobs.reduce((a, j) => a + weight(j) * Math.min(...capsOf(j)), 0);
-  let best = -1;
-  let bestGain = 1e-12;
-  for (let i = 0; i < 4; i++) {
-    const gain = income(i) - base;
-    if (gain > bestGain) {
-      bestGain = gain;
-      best = i;
-    }
+export function stageUtilisation(jobs: JobResult[]): Util {
+  const wsum = jobs.reduce((a, j) => a + j.income, 0);
+  const tsum = jobs.reduce((a, j) => a + j.throughput, 0);
+  const weight = (j: JobResult) => (wsum > 0 ? j.income / wsum : tsum > 0 ? j.throughput / tsum : 1 / jobs.length);
+  const out: Util = { demand: 0, network: 0, memory: 0, compute: 0 };
+  for (const j of jobs) {
+    const caps = capsOf(j);
+    STAGES.forEach((st, i) => {
+      // A stage that offers nothing is, by definition, completely used.
+      const u = caps[i] <= 1e-12 ? 1 : Math.min(1, j.throughput / caps[i]);
+      out[st] += weight(j) * u;
+    });
   }
-  if (best >= 0) return STAGES[best];
-  const dom = jobs.reduce((a, j) => (weight(j) * j.throughput > weight(a) * a.throughput ? j : a), jobs[0]);
-  const c = capsOf(dom);
-  let idx = 0;
-  for (let i = 1; i < 4; i++) if (c[i] < c[idx]) idx = i;
-  return STAGES[idx];
+  return out;
 }
+
+/** The fullest stage; ties go in the order demand, network, memory, compute. */
+export function pickBottleneck(jobs: JobResult[]): Exclude<Stage, 'heat'> {
+  const u = stageUtilisation(jobs);
+  let best = STAGES[0];
+  for (const st of STAGES) if (u[st] > u[best] + 1e-9) best = st;
+  return best;
+}
+
 
 const STAGE_TEXT: Record<Exclude<Stage, 'heat'>, string> = {
   demand: 'Customer demand',
@@ -152,6 +158,7 @@ export function derive(state: GameState, neutral = false): Derived {
   const income = sum((j) => j.income);
   const powerDraw = down ? 0 : powerAt(s, effClock);
   const bills = billsFor(state, s, powerDraw, fx);
+  const utilisation = stageUtilisation(jobs);
   const stage = pickBottleneck(jobs);
   const demand = sum((j) => j.demand);
 
@@ -172,7 +179,7 @@ export function derive(state: GameState, neutral = false): Derived {
 
   return {
     demand, networkCap: sum((j) => j.networkCap), memoryCap: sum((j) => j.memoryCap), computeCap: sum((j) => j.computeCap),
-    throughput, income, bills, net: income - bills.total, jobs, bottleneck, effClock, powerDraw, psuW: s.psuW,
+    throughput, income, bills, net: income - bills.total, jobs, bottleneck, utilisation, effClock, powerDraw, psuW: s.psuW,
     cooling: s.cooling, ambient, equilibriumTemp: ambient + powerDraw / s.cooling, heatFactor, limiter, cores: s.cores,
     memoryGB: s.memoryGB, uplinkMbps: s.uplinkMbps, restartDelay: s.restartDelay, repRate: sum((j) => j.repRate),
     year: yearOf(state), reason,

@@ -97,6 +97,8 @@ export interface Derived {
   net: number;
   jobs: JobResult[];
   bottleneck: Stage;
+  /** How full each stage is (0 to 1), averaged over the running jobs by income. */
+  utilisation: Record<Exclude<Stage, 'heat'>, number>;
   effClock: number;
   powerDraw: number;
   psuW: number;

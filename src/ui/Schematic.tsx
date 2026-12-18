@@ -14,6 +14,8 @@ function Box(p: { stage: Stage; y: number; h: number; title: string; value: stri
   );
 }
 
+const pct = (u: number) => `${Math.round(u * 100)}%`;
+
 function Link(p: { y: number; on: boolean }) {
   return <line class={`flow${p.on ? '' : ' off'}`} x1="180" y1={p.y} x2="180" y2={p.y + 8} />;
 }
@@ -31,16 +33,16 @@ export function Schematic() {
   const heatColor = m.temp >= 90 ? 'var(--danger)' : m.temp >= 80 ? 'var(--heat)' : 'var(--data)';
   return (
     <svg class="schematic" viewBox="0 0 360 560" role="img" aria-label="Server schematic">
-      <Box stage="demand" y={8} h={44} title="DEMAND" value={`${fmt(d.demand)} req/s`} sub={`marketing ${m.owned.marketing}`} hot={hot === 'demand'} />
+      <Box stage="demand" y={8} h={44} title="DEMAND" value={`${fmt(d.demand)} req/s`} sub={`${pct(d.utilisation.demand)} served · marketing ${m.owned.marketing}`} hot={hot === 'demand'} />
       <Link y={52} on={flowing} />
-      <Box stage="network" y={62} h={44} title="UPLINK" value={`${fmt(d.uplinkMbps)} Mbps`} sub={`serves ${fmt(d.networkCap)} req/s`} hot={hot === 'network'} />
+      <Box stage="network" y={62} h={44} title="UPLINK" value={`${fmt(d.uplinkMbps)} Mbps`} sub={`${pct(d.utilisation.network)} used · serves ${fmt(d.networkCap)} req/s`} hot={hot === 'network'} />
       <Link y={106} on={flowing} />
-      <Box stage="memory" y={116} h={44} title="MEMORY" value={`${d.memoryGB.toFixed(1)} GB`} sub={`serves ${fmt(d.memoryCap)} req/s`} hot={hot === 'memory'} />
+      <Box stage="memory" y={116} h={44} title="MEMORY" value={`${d.memoryGB.toFixed(1)} GB`} sub={`${pct(d.utilisation.memory)} used · serves ${fmt(d.memoryCap)} req/s`} hot={hot === 'memory'} />
       <Link y={160} on={flowing} />
       <g class={`stage${hot === 'compute' ? ' hot' : ''}`} data-stage="compute" data-hot={hot === 'compute' ? '1' : '0'}>
         <rect class="box" x="16" y="170" width="328" height="118" rx="8" />
         <text x="28" y="188" font-size="11" class="dim">CPU CORES · clock {(d.effClock * 100).toFixed(0)}%</text>
-        <text x="332" y="188" font-size="11" class="dim" text-anchor="end">serves {fmt(d.computeCap)} req/s</text>
+        <text x="332" y="188" font-size="11" class="dim" text-anchor="end">{pct(d.utilisation.compute)} used · serves {fmt(d.computeCap)} req/s</text>
         {slots.map((i) => {
           const x = 28 + (i % 4) * 78;
           const y = 198 + Math.floor(i / 4) * 40;

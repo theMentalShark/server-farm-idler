@@ -292,3 +292,27 @@ describe('save migration v1 to v2', () => {
     expect(derive(r.state).income).toBeGreaterThan(0);
   });
 });
+
+describe('the limit shown matches what the boxes show', () => {
+  it('in a job mix, the fullest stage is the one named, even when another job has a bigger gap', () => {
+    // Uplink serves the fewest requests (97) and is the fullest stage. The old "stage whose removal helps most"
+    // rule named compute here, so the uplink limit did not show.
+    const m = machineWith({ uplink: 5, memory: 10, core: 0, marketing: 9, psu: 8, fan: 6, heatsink: 6 });
+    const s = { ...late(m), jobs: { ...perJob(0), web: 0.6, storage: 0.4 } };
+    const d = derive(s);
+    expect(d.limiter).toBe('none');
+    expect(d.bottleneck).toBe('network');
+    const top = Math.max(...Object.values(d.utilisation));
+    expect(d.utilisation.network).toBeCloseTo(top, 9);
+    expect(d.networkCap).toBeLessThan(d.computeCap);
+  });
+
+  it('with one job the bottleneck is its smallest capacity', () => {
+    for (const owned of [{ uplink: 0 }, { memory: 0, uplink: 8, core: 6 }, { core: 0, uplink: 8, memory: 14, marketing: 0 }]) {
+      const d = derive({ ...late(machineWith({ psu: 8, fan: 6, heatsink: 6, ...owned })), jobs: { ...perJob(0), web: 1 } });
+      const caps = { demand: d.demand, network: d.networkCap, memory: d.memoryCap, compute: d.computeCap };
+      const smallest = (Object.keys(caps) as (keyof typeof caps)[]).reduce((a, b) => (caps[b] < caps[a] - 1e-9 ? b : a));
+      expect(d.bottleneck).toBe(smallest);
+    }
+  });
+});
