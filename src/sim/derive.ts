@@ -1,10 +1,12 @@
 import {
-  AMBIENT, CLOCK_POWER_EXP, GB_PER_REQ_PER_SEC, MARKETING_STEP, MB_PER_REQ,
-  MIN_THROTTLE, SHUTDOWN_TEMP, THROTTLE_TEMP,
+  AMBIENT, BW_PER_MBPS_MONTH, CLOCK_POWER_EXP, GB_PER_REQ_PER_SEC, HOURS_PER_SEC,
+  MARKETING_STEP, MB_PER_REQ, MIN_THROTTLE, POWER_BILL_SCALE, SECONDS_PER_MONTH, SHUTDOWN_TEMP, THROTTLE_TEMP,
 } from '../data/constants';
+import { JOBS, getJob } from '../data/jobs';
 import { getTier, type TierDef } from '../data/tiers';
 import { RESTART_DELAYS } from '../data/upgrades';
-import type { Derived, GameState, Machine, Stage } from './types';
+import { activeEffects, jobUnlocked, yearOf, type Effects } from './effects';
+import type { Bills, Derived, GameState, JobResult, Machine, Stage } from './types';
 
 export interface MachineStats {
   tier: TierDef;
@@ -14,6 +16,7 @@ export interface MachineStats {
   psuW: number;
   cooling: number;
   restartDelay: number;
+  /** Total customer demand before the job mix, in req/s. */
   demand: number;
 }
 
@@ -50,23 +53,70 @@ export function psuMaxClock(s: MachineStats): number {
   return Math.pow(spare / (s.cores * s.tier.coreW), 1 / CLOCK_POWER_EXP);
 }
 
-function caps(s: MachineStats, effClock: number) {
-  const k = s.tier.incomeScale;
-  return {
-    networkCap: s.uplinkMbps / MB_PER_REQ * k,
-    memoryCap: s.memoryGB / GB_PER_REQ_PER_SEC * k,
-    computeCap: s.cores * s.tier.reqPerCoreSec * k * effClock,
-  };
+/** The jobs that get a share of the machine, with normalised shares. Falls back to web hosting. */
+export function runningShares(state: GameState): { id: (typeof JOBS)[number]['id']; share: number }[] {
+  const w = JOBS.map((j) => ({ id: j.id, w: jobUnlocked(state, j) ? Math.max(0, state.jobs[j.id] ?? 0) : 0 }));
+  let sum = w.reduce((a, x) => a + x.w, 0);
+  if (sum <= 0) {
+    return [{ id: 'web', share: 1 }];
+  }
+  sum = Math.max(sum, 1e-12);
+  return w.filter((x) => x.w > 0).map((x) => ({ id: x.id, share: x.w / sum }));
 }
 
-function limitingStage(demand: number, c: { networkCap: number; memoryCap: number; computeCap: number }): { stage: Stage; value: number } {
-  // Tie rule: demand, then network, memory, compute.
-  let stage: Stage = 'demand';
-  let value = demand;
-  if (c.networkCap < value) { stage = 'network'; value = c.networkCap; }
-  if (c.memoryCap < value) { stage = 'memory'; value = c.memoryCap; }
-  if (c.computeCap < value) { stage = 'compute'; value = c.computeCap; }
-  return { stage, value };
+export function evalJobs(state: GameState, m: Machine, effClock: number, down: boolean, fx: Effects): JobResult[] {
+  const s = machineStats(m);
+  const k = s.tier.incomeScale;
+  return runningShares(state).map(({ id, share }) => {
+    const j = getJob(id);
+    const spike = 1 + j.spiky * Math.sin((2 * Math.PI * state.calendar) / 90);
+    const demand = s.demand * j.demandMul * fx.demandMul[id] * spike;
+    const networkCap = ((share * s.uplinkMbps * fx.uplinkMul) / (MB_PER_REQ * j.net)) * k;
+    const memoryCap = ((share * s.memoryGB) / (GB_PER_REQ_PER_SEC * j.mem)) * k;
+    const computeCap = (share * s.cores * s.tier.reqPerCoreSec * k * effClock) / j.cpu;
+    const throughput = down ? 0 : Math.min(demand, networkCap, memoryCap, computeCap);
+    const price = state.market.billingPerReq * j.price * state.market.priceMul[id] * fx.priceMul[id];
+    return { id, share, demand, networkCap, memoryCap, computeCap, throughput, price, income: throughput * price, repRate: throughput * j.repPerReq };
+  });
+}
+
+export function billsFor(state: GameState, s: MachineStats, powerW: number, fx: Effects): Bills {
+  const k = s.tier.incomeScale;
+  const power = (powerW / 1000) * state.market.powerPrice * fx.powerPriceMul * HOURS_PER_SEC * POWER_BILL_SCALE;
+  const space = s.tier.rentPerMonth / SECONDS_PER_MONTH;
+  const bandwidth = (s.uplinkMbps * BW_PER_MBPS_MONTH * k) / SECONDS_PER_MONTH;
+  const staff = s.tier.staffPerMonth / SECONDS_PER_MONTH;
+  return { power, space, bandwidth, staff, total: power + space + bandwidth + staff };
+}
+
+const STAGES: Exclude<Stage, 'heat'>[] = ['demand', 'network', 'memory', 'compute'];
+const capsOf = (j: JobResult) => [j.demand, j.networkCap, j.memoryCap, j.computeCap];
+
+/**
+ * The stage whose removal would raise income the most. With a single job this is the
+ * smallest capacity. Ties go in the order demand, network, memory, compute.
+ */
+export function pickBottleneck(jobs: JobResult[]): Exclude<Stage, 'heat'> {
+  const total = jobs.reduce((a, j) => a + j.income, 0);
+  const weight = (j: JobResult) => (total > 0 ? j.price : 1);
+  const income = (skip: number) =>
+    jobs.reduce((a, j) => a + weight(j) * Math.min(...capsOf(j).filter((_, i) => i !== skip)), 0);
+  const base = jobs.reduce((a, j) => a + weight(j) * Math.min(...capsOf(j)), 0);
+  let best = -1;
+  let bestGain = 1e-12;
+  for (let i = 0; i < 4; i++) {
+    const gain = income(i) - base;
+    if (gain > bestGain) {
+      bestGain = gain;
+      best = i;
+    }
+  }
+  if (best >= 0) return STAGES[best];
+  const dom = jobs.reduce((a, j) => (weight(j) * j.throughput > weight(a) * a.throughput ? j : a), jobs[0]);
+  const c = capsOf(dom);
+  let idx = 0;
+  for (let i = 1; i < 4; i++) if (c[i] < c[idx]) idx = i;
+  return STAGES[idx];
 }
 
 const STAGE_TEXT: Record<Exclude<Stage, 'heat'>, string> = {
@@ -76,23 +126,32 @@ const STAGE_TEXT: Record<Exclude<Stage, 'heat'>, string> = {
   compute: 'The CPU cores',
 };
 
+function fmtReq(n: number): string {
+  return n >= 100 ? n.toFixed(0) : n.toFixed(1);
+}
+
 export function derive(state: GameState): Derived {
   const m = state.machine;
   const s = machineStats(m);
+  const fx = activeEffects(state);
+  const ambient = AMBIENT + fx.ambientDelta;
   const down = m.status === 'shutdown';
   const heatFactor = throttleFactor(m.temp);
   const pMax = psuMaxClock(s);
   const wanted = m.clock * heatFactor;
   const effClock = down ? 0 : Math.min(wanted, pMax);
   const limiter: Derived['limiter'] = effClock < m.clock - 1e-9 ? (wanted > pMax ? 'power' : 'heat') : 'none';
-  const c = caps(s, effClock);
-  const lim = limitingStage(s.demand, c);
-  const throughput = down ? 0 : lim.value;
+  const jobs = evalJobs(state, m, effClock, down, fx);
+  const sum = (f: (j: JobResult) => number) => jobs.reduce((a, j) => a + f(j), 0);
+  const throughput = sum((j) => j.throughput);
+  const income = sum((j) => j.income);
   const powerDraw = down ? 0 : powerAt(s, effClock);
-  const eq = AMBIENT + powerDraw / s.cooling;
+  const bills = billsFor(state, s, powerDraw, fx);
+  const stage = pickBottleneck(jobs);
+  const demand = sum((j) => j.demand);
 
   let reason: string;
-  let bottleneck: Stage = lim.stage;
+  let bottleneck: Stage = stage;
   if (down) {
     bottleneck = 'heat';
     reason = `Shut down: overheated. Restarting in ${Math.ceil(m.shutdownTimer)}s once it cools below 60°C.`;
@@ -100,21 +159,19 @@ export function derive(state: GameState): Derived {
     reason = `Power limit: the ${s.psuW.toFixed(0)}W supply cannot feed this clock, so it is held at ${(effClock * 100).toFixed(0)}%.`;
   } else if (limiter === 'heat') {
     reason = `Throttled: ${m.temp.toFixed(0)}°C is too hot, so the clock is cut to ${(effClock * 100).toFixed(0)}%.`;
+  } else if (stage === 'demand') {
+    reason = `Customer demand is the limit: all ${fmtReq(demand)} req/s of work is being served.`;
   } else {
-    const name = STAGE_TEXT[lim.stage as Exclude<Stage, 'heat'>];
-    reason = `${name} is the limit: serving ${fmtReq(lim.value)} req/s${lim.stage === 'demand' ? '' : `, demand is ${fmtReq(s.demand)}`}.`;
+    reason = `${STAGE_TEXT[stage]} is the limit: serving ${fmtReq(throughput)} req/s, demand is ${fmtReq(demand)}.`;
   }
 
   return {
-    demand: s.demand, ...c, throughput, income: throughput * state.market.billingPerReq,
-    bottleneck, effClock, powerDraw, psuW: s.psuW, cooling: s.cooling, equilibriumTemp: eq,
-    heatFactor, limiter, cores: s.cores, memoryGB: s.memoryGB, uplinkMbps: s.uplinkMbps,
-    restartDelay: s.restartDelay, reason,
+    demand, networkCap: sum((j) => j.networkCap), memoryCap: sum((j) => j.memoryCap), computeCap: sum((j) => j.computeCap),
+    throughput, income, bills, net: income - bills.total, jobs, bottleneck, effClock, powerDraw, psuW: s.psuW,
+    cooling: s.cooling, ambient, equilibriumTemp: ambient + powerDraw / s.cooling, heatFactor, limiter, cores: s.cores,
+    memoryGB: s.memoryGB, uplinkMbps: s.uplinkMbps, restartDelay: s.restartDelay, repRate: sum((j) => j.repRate),
+    year: yearOf(state), reason,
   };
-}
-
-function fmtReq(n: number): string {
-  return n >= 100 ? n.toFixed(0) : n.toFixed(1);
 }
 
 export interface SteadyState {
@@ -122,32 +179,42 @@ export interface SteadyState {
   power: number;
   effClock: number;
   throughput: number;
-  /** Demand, network, memory and compute capacities at the settled clock. */
-  stageCaps: number[];
+  income: number;
+  net: number;
+  bills: Bills;
+  /** Per running job: price and the four capacities (demand, network, memory, compute). */
+  jobCaps: { price: number; caps: number[] }[];
   /** True if no stable temperature below shutdown exists: the machine will cycle. */
   shutdown: boolean;
   limiter: Derived['limiter'];
 }
 
 /** Where temperature settles if the player leaves things as they are. */
-export function steadyState(m: Machine, clock: number): SteadyState {
+export function steadyState(state: GameState, m: Machine, clock: number): SteadyState {
   const s = machineStats(m);
+  const fx = activeEffects(state);
+  const ambient = AMBIENT + fx.ambientDelta;
   const pMax = psuMaxClock(s);
   const evalAt = (T: number) => {
     const eff = Math.min(clock * throttleFactor(T), pMax);
     return { eff, P: powerAt(s, eff) };
   };
-  const h = (T: number) => AMBIENT + evalAt(T).P / s.cooling - T;
-  let lo = AMBIENT;
-  let hi = AMBIENT + powerAt(s, Math.max(clock, 0)) / s.cooling + 1;
+  const h = (T: number) => ambient + evalAt(T).P / s.cooling - T;
+  let lo = ambient;
+  let hi = ambient + powerAt(s, Math.max(clock, 0)) / s.cooling + 1;
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
     if (h(mid) > 0) lo = mid; else hi = mid;
   }
   const T = (lo + hi) / 2;
   const { eff, P } = evalAt(T);
-  const c = caps(s, eff);
-  const throughput = Math.min(s.demand, c.networkCap, c.memoryCap, c.computeCap);
+  const jobs = evalJobs(state, m, eff, false, fx);
+  const income = jobs.reduce((a, j) => a + j.income, 0);
+  const bills = billsFor(state, s, P, fx);
   const limiter: SteadyState['limiter'] = eff < clock - 1e-9 ? (clock * throttleFactor(T) > pMax ? 'power' : 'heat') : 'none';
-  return { temp: T, power: P, effClock: eff, throughput, stageCaps: [s.demand, c.networkCap, c.memoryCap, c.computeCap], shutdown: T >= SHUTDOWN_TEMP - 1e-6, limiter };
+  return {
+    temp: T, power: P, effClock: eff, throughput: jobs.reduce((a, j) => a + j.throughput, 0), income, net: income - bills.total, bills,
+    jobCaps: jobs.map((j) => ({ price: j.price, caps: capsOf(j) })), shutdown: T >= SHUTDOWN_TEMP - 1e-6, limiter,
+  };
 }
+

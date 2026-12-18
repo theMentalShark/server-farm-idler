@@ -22,7 +22,7 @@ export function catchUp(
   const elapsed = since > 0 ? Math.max(0, (now - since) / 1000) : 0;
   const counted = Math.min(elapsed, capSec);
   const rng = createRng(state.rngState);
-  const next = counted > 0 ? advance(state, counted, rng, OFFLINE_CHUNK) : state;
+  const next = counted > 0 ? advance(state, counted, rng, OFFLINE_CHUNK, { offline: true }) : state;
   return {
     state: { ...next, lastSavedAt: now },
     summary: {

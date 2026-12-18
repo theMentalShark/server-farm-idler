@@ -44,7 +44,7 @@ describe('throughput chain', () => {
 
 describe('heat model', () => {
   it('stock machine settles at 70 C at clock 1.0', () => {
-    const ss = steadyState(newGame(1).machine, 1);
+    const ss = steadyState(newGame(1), newGame(1).machine, 1);
     expect(ss.temp).toBeCloseTo(70, 0);
     expect(ss.shutdown).toBe(false);
   });
@@ -60,7 +60,7 @@ describe('heat model', () => {
       let s = newGame(1);
       s = { ...s, machine: { ...s.machine, tierId: t.id } };
       s = withClock(s, 1.5);
-      expect(steadyState(s.machine, 1.5).shutdown).toBe(true);
+      expect(steadyState(s, s.machine, 1.5).shutdown).toBe(true);
       s = advance(s, 120, rng());
       expect(s.stats.shutdowns).toBeGreaterThan(0);
     }
@@ -81,7 +81,9 @@ describe('heat model', () => {
     expect(sawShutdown).toBe(true);
     expect(derive(s).income).toBe(0);
     s = step(s, 0.1, r);
-    expect(s.money).toBeCloseTo(moneyAtShutdown, 9);
+    // No income while down; only fixed bills (rent) keep draining.
+    expect(s.money).toBeLessThanOrEqual(moneyAtShutdown);
+    expect(derive(s).bills.power).toBe(0);
     // Lower the clock so it can stay up, then let it recover.
     s = withClock(s, 1.0);
     s = advance(s, 120, r);
@@ -144,12 +146,13 @@ describe('costs and actions', () => {
   });
 
   it('buying a tier replaces the machine and keeps fast restart', () => {
-    let s = { ...newGame(1), money: 1e12 };
+    let s = { ...newGame(1), money: 1e12, calendar: 1100 };
     s = apply(s, { type: 'buyUpgrade', id: 'fastRestart' }).state;
     s = apply(s, { type: 'buyUpgrade', id: 'core' }).state;
     s = apply(s, { type: 'buyTier' }).state;
     expect(s.machine.tierId).toBe('mini-cluster');
-    expect(s.machine.owned.core).toBe(0);
+    expect(s.machine.owned.core).toBe(2); // head start: some parts come fitted
+    expect(s.machine.owned.marketing).toBe(0);
     expect(s.machine.owned.fastRestart).toBe(1);
   });
 

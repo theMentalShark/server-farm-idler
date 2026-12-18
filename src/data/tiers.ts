@@ -27,6 +27,10 @@ export interface TierDef {
   fanCooling: number; // W per kelvin per fan
   heatsinkBoost: number; // multiplier per heatsink
   slotCosts: { memory: number; uplink: number; power: number };
+  /** First game year this tier can be bought. */
+  unlockYear: number;
+  rentPerMonth: number;
+  staffPerMonth: number;
 }
 
 const OLD_PC = {
@@ -54,6 +58,9 @@ function tier(
   price: number,
   incomeScale: number,
   powerScale: number,
+  unlockYear: number,
+  staffPerMonth: number,
+  costFactor: number,
 ): TierDef {
   const b = OLD_PC;
   return {
@@ -62,7 +69,7 @@ function tier(
     price,
     incomeScale,
     powerScale,
-    costScale: incomeScale * (price === 0 ? 1 : 1.1),
+    costScale: incomeScale * costFactor,
     ...b,
     coreW: b.coreW * powerScale,
     idleW: b.idleW * powerScale,
@@ -71,15 +78,18 @@ function tier(
     coolingBase: b.coolingBase * powerScale,
     fanCooling: b.fanCooling * powerScale,
     slotCosts: { ...b.slotCosts },
+    unlockYear,
+    rentPerMonth: 1 * incomeScale,
+    staffPerMonth: staffPerMonth * incomeScale,
   };
 }
 
 export const TIERS: TierDef[] = [
-  tier('old-pc', 'Old desktop PC', 0, 1, 1),
-  tier('mini-cluster', 'Mini PC cluster', 85, 6, 2),
-  tier('rack-1u', '1U rack server', 1800, 36, 5),
-  tier('gpu-server', 'GPU server', 9000, 216, 12),
-  tier('rack-42u', 'Full 42U rack', 60000, 1296, 30),
+  tier('old-pc', 'Old desktop PC', 0, 1, 1, 2000, 0, 1.1),
+  tier('mini-cluster', 'Mini PC cluster', 85, 6, 3, 2001, 0, 1.1),
+  tier('rack-1u', '1U rack server', 1800, 30, 15, 2003, 1, 1.6),
+  tier('gpu-server', 'GPU server', 9000, 150, 75, 2005, 1.5, 1.6),
+  tier('rack-42u', 'Full 42U rack', 60000, 750, 375, 2007, 2, 1.6),
 ];
 
 export function getTier(id: string): TierDef {

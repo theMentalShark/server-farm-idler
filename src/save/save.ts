@@ -1,6 +1,8 @@
 import { SAVE_VERSION } from '../data/constants';
 import { UPGRADES } from '../data/upgrades';
 import { TIERS } from '../data/tiers';
+import { JOBS } from '../data/jobs';
+import { newGame } from '../sim/state';
 import type { GameState } from '../sim/types';
 
 export const EXPORT_PREFIX = 'SFI1:';
@@ -9,7 +11,20 @@ type Json = Record<string, unknown>;
 
 /** One migration per version bump: takes version N, returns version N+1. */
 export const MIGRATIONS: Record<number, (raw: Json) => Json> = {
-  // 1: (raw) => ({ ...raw, version: 2, newField: 0 }),
+  // v1 -> v2: calendar, reputation, job mix, market drift and events (Phase 2).
+  1: (raw) => {
+    const market = (raw.market ?? {}) as Json;
+    const fresh = newGame(1);
+    return {
+      ...raw,
+      version: 2,
+      calendar: 0,
+      reputation: 0,
+      jobs: fresh.jobs,
+      market: { ...fresh.market, billingPerReq: isNum(market.billingPerReq) ? market.billingPerReq : fresh.market.billingPerReq },
+      events: fresh.events,
+    };
+  },
 };
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -47,7 +62,17 @@ export function validate(raw: Json): { ok: true; state: GameState } | { ok: fals
     if (!isNum(n) || !Number.isInteger(n) || n < 0) return bad(`upgrade ${u.id}`);
   }
   for (const s of ['memory', 'uplink', 'power']) if (typeof (m.unlocked as Json)[s] !== 'boolean') return bad(`slot ${s}`);
+  if (!isNum(raw.calendar) || raw.calendar < 0) return bad('calendar');
+  if (!isNum(raw.reputation) || raw.reputation < 0) return bad('reputation');
+  if (!isObj(raw.jobs)) return bad('jobs');
+  for (const j of JOBS) {
+    const w = (raw.jobs as Json)[j.id];
+    if (!isNum(w) || w < 0 || w > 1) return bad(`job ${j.id}`);
+  }
   if (!isObj(raw.market) || !isNum(raw.market.billingPerReq) || raw.market.billingPerReq <= 0) return bad('market');
+  if (!isNum(raw.market.powerPrice) || !isNum(raw.market.nextDriftAt) || !isObj(raw.market.priceMul)) return bad('market prices');
+  for (const j of JOBS) if (!isNum((raw.market.priceMul as Json)[j.id])) return bad(`price ${j.id}`);
+  if (!isObj(raw.events) || !isNum(raw.events.nextAt) || !Array.isArray(raw.events.history)) return bad('events');
   if (!isObj(raw.stats)) return bad('stats');
   for (const k of ['shutdowns', 'purchases', 'tierUps']) if (!isNum((raw.stats as Json)[k])) return bad(`stat ${k}`);
   return { ok: true, state: raw as unknown as GameState };

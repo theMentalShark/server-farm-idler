@@ -18,7 +18,8 @@ export function UpgradesTab() {
         <div class="card" data-testid="tier-card">
           <div>
             <h3>New machine: {tier.tier.name}</h3>
-            <p>Replaces this one and starts bare. Stock income about <span class="num">{fmtMoney(tier.stockIncome)}/s</span>.</p>
+            <p>Replaces this one; comes with a few parts fitted. Stock net income about <span class="num">{fmtMoney(tier.stockIncome)}/s</span>.</p>
+            {tier.lockedReason && <p class="nogain" data-testid="tier-lock">{tier.lockedReason}</p>}
           </div>
           <button class="btn money" disabled={!tier.affordable} onClick={() => dispatch({ type: 'buyTier' })} data-testid="buy-tier">
             {fmtMoney(tier.price)}

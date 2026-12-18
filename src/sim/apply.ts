@@ -1,16 +1,27 @@
-import { getTier, nextTier } from '../data/tiers';
+import { getTier, nextTier, type TierDef } from '../data/tiers';
+import { getJob } from '../data/jobs';
 import { getUpgrade, UPGRADES } from '../data/upgrades';
+import { activeEffects, jobLockReason, yearOf } from './effects';
 import { newMachine, clampClock } from './state';
 import type { Action, GameState, Result, SlotId, UpgradeId } from './types';
 
 export function upgradeCost(state: GameState, id: UpgradeId): number {
   const t = getTier(state.machine.tierId);
   const u = getUpgrade(id);
-  return u.baseCost * t.costScale * Math.pow(u.growth, state.machine.owned[id]);
+  return u.baseCost * t.costScale * Math.pow(u.growth, state.machine.owned[id]) * activeEffects(state).costMul;
 }
 
 export function slotCost(state: GameState, slot: SlotId): number {
-  return getTier(state.machine.tierId).slotCosts[slot] * getTier(state.machine.tierId).costScale;
+  const t = getTier(state.machine.tierId);
+  return t.slotCosts[slot] * t.costScale * activeEffects(state).costMul;
+}
+
+export function tierPrice(state: GameState, t: TierDef): number {
+  return t.price * activeEffects(state).costMul;
+}
+
+export function tierLockReason(state: GameState, t: TierDef): string | null {
+  return yearOf(state) < t.unlockYear ? `Available from ${t.unlockYear}.` : null;
 }
 
 export function upgradeMax(state: GameState, id: UpgradeId): number {
@@ -37,6 +48,12 @@ export function apply(state: GameState, action: Action): Result<GameState> {
     case 'setClock':
       if (!Number.isFinite(action.clock)) return fail(state, 'Invalid clock.');
       return { ok: true, state: { ...state, machine: { ...m, clock: clampClock(action.clock) } } };
+    case 'setJob': {
+      if (!Number.isFinite(action.weight)) return fail(state, 'Invalid share.');
+      const lock = jobLockReason(state, getJob(action.job));
+      if (lock) return fail(state, lock);
+      return { ok: true, state: { ...state, jobs: { ...state.jobs, [action.job]: Math.min(1, Math.max(0, action.weight)) } } };
+    }
     case 'unlockSlot': {
       if (m.unlocked[action.slot]) return fail(state, 'Already unlocked.');
       const cost = slotCost(state, action.slot);
@@ -70,14 +87,17 @@ export function apply(state: GameState, action: Action): Result<GameState> {
     case 'buyTier': {
       const next = nextTier(m.tierId);
       if (!next) return fail(state, 'No higher tier available yet.');
-      if (state.money < next.price) return fail(state, 'Not enough money.');
+      const lock = tierLockReason(state, next);
+      if (lock) return fail(state, lock);
+      const price = tierPrice(state, next);
+      if (state.money < price) return fail(state, 'Not enough money.');
       const fresh = newMachine(next.id, m.owned.fastRestart);
       fresh.clock = m.clock;
       return {
         ok: true,
         state: {
           ...state,
-          money: state.money - next.price,
+          money: state.money - price,
           machine: fresh,
           stats: { ...state.stats, purchases: state.stats.purchases + 1, tierUps: state.stats.tierUps + 1 },
         },

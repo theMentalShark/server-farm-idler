@@ -1,14 +1,22 @@
 import { useState } from 'preact/hooks';
 import { fmtDuration, fmtMoney } from '../util/format';
+import { getEvent } from '../data/events';
+import { dateLabel } from '../sim';
 import { DataTab } from './DataTab';
+import { EventsTab } from './EventsTab';
+import { FinanceTab } from './FinanceTab';
+import { JobsTab } from './JobsTab';
 import { MachineTab } from './MachineTab';
 import { UpgradesTab } from './UpgradesTab';
 import { away, derived, game, ready, toast } from './store';
 
-type Tab = 'machine' | 'upgrades' | 'data';
+type Tab = 'machine' | 'jobs' | 'upgrades' | 'finance' | 'events' | 'data';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'machine', label: 'Machine' },
+  { id: 'jobs', label: 'Jobs' },
   { id: 'upgrades', label: 'Upgrades' },
+  { id: 'finance', label: 'Finance' },
+  { id: 'events', label: 'Events' },
   { id: 'data', label: 'Data' },
 ];
 
@@ -38,13 +46,23 @@ export function App() {
       <header class="top">
         <div>
           <span class="money num" data-testid="money">{fmtMoney(g.money)}</span>
-          <small>{g.machine.tierId.replace(/-/g, ' ')}</small>
+          <small data-testid="date">{dateLabel(g)} · {g.machine.tierId.replace(/-/g, ' ')}</small>
         </div>
-        <div class="rate num" data-testid="income">{fmtMoney(d.income)}/s<small>{d.bottleneck === 'heat' ? 'down' : `limit: ${d.bottleneck}`}</small></div>
+        <div class="rate num" data-testid="income" style={d.net < 0 ? 'color:var(--danger)' : ''}>
+          {d.net < 0 ? '-' : ''}{fmtMoney(Math.abs(d.net))}/s<small>{d.bottleneck === 'heat' ? 'down' : `limit: ${d.bottleneck}`}</small>
+        </div>
       </header>
+      {(g.events.active || g.events.pending) && (
+        <div class={`banner${g.events.active ? ' on' : ''}`} role="status" data-testid="event-banner">
+          {g.events.active ? `Event: ${getEvent(g.events.active.id).name}` : `Incoming: ${getEvent(g.events.pending!.id).name}`}
+        </div>
+      )}
       <main>
         {tab === 'machine' && <MachineTab />}
+        {tab === 'jobs' && <JobsTab />}
         {tab === 'upgrades' && <UpgradesTab />}
+        {tab === 'finance' && <FinanceTab />}
+        {tab === 'events' && <EventsTab />}
         {tab === 'data' && <DataTab />}
       </main>
       <nav class="tabs" role="tablist">

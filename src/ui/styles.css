@@ -53,3 +53,13 @@ svg .dim { fill: var(--dim); }
 textarea { width: 100%; min-height: 90px; background: #0b121a; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12px; }
 h2 { font-size: 16px; margin: 14px 0 6px; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 70px; background: #1d2a38; border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; z-index: 11; }
+
+nav.tabs button { font-size: 12.5px; padding: 0 2px; }
+.banner { padding: 6px 14px; font-size: 13px; background: #1a2430; border-bottom: 1px solid var(--line); color: var(--dim); }
+.banner.on { background: #3a2a14; color: var(--heat); }
+table.fin { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.fin td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+table.fin td.r { text-align: right; }
+table.fin tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
+ul.hist { padding-left: 18px; margin: 4px 0; }
+.dim { color: var(--dim); }

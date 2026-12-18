@@ -68,7 +68,7 @@ describe('offline catch-up', () => {
   it('matches stepping within 1%', () => {
     const s = { ...played(), lastSavedAt: 1 };
     const away = catchUp(s, 1 + 2 * 3600 * 1000);
-    const stepped = advance(s, 2 * 3600, createRng(s.rngState));
+    const stepped = advance(s, 2 * 3600, createRng(s.rngState), 0.1, { offline: true });
     expect(Math.abs(away.state.totalEarned - stepped.totalEarned) / stepped.totalEarned).toBeLessThan(0.01);
   });
 

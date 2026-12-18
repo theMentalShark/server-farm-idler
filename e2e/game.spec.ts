@@ -51,7 +51,6 @@ test('buy upgrades, overclock into shutdown, recover, and keep progress across a
   expect(await page.evaluate(() => window.__sfi.state.machine.status)).toBe('shutdown');
   await expect(page.getByTestId('shutdown-overlay')).toBeVisible();
   await expect(page.getByTestId('shutdown-overlay')).toContainText('restart in');
-  await expect(page.getByTestId('income')).toContainText('$0/s');
   await expect(page.getByTestId('income')).toContainText('down');
 
   await page.locator('#clock').fill('1');
@@ -100,7 +99,7 @@ test('export, bad import leaves the save alone, good import restores it', async 
 });
 
 test('touch targets are at least 44px and nothing overflows sideways', async ({ page }) => {
-  for (const tab of ['machine', 'upgrades', 'data']) {
+  for (const tab of ['machine', 'jobs', 'upgrades', 'finance', 'events', 'data']) {
     await page.getByTestId(`tab-${tab}`).click();
     const small = await page.evaluate(() =>
       Array.from(document.querySelectorAll('button, input[type=range]'))
@@ -126,5 +125,41 @@ test('an hour in a hidden tab is credited in full, even with background saves in
   await setVisibility('visible');
   await page.clock.runFor(200);
   await expect(page.getByTestId('away')).toBeVisible();
-  expect(await money(page)).toBeGreaterThan(3600 * 0.2 * 0.9);
+  // About an hour of net income (gross 0.2/s minus bills), not just the time since the last background save.
+  const credited = await money(page);
+  expect(credited).toBeGreaterThan(200);
+  expect(credited).toBeLessThan(3600 * 0.25);
+});
+
+test('jobs: locked ones say why, and moving the mix changes the money screen', async ({ page }) => {
+  await page.getByTestId('tab-jobs').click();
+  await expect(page.getByTestId('job-lock-ai')).toContainText('2009');
+  await expect(page.getByTestId('job-lock-security')).toContainText('2005');
+  await page.getByTestId('job-slider-web').fill('0');
+  await page.getByTestId('job-slider-volunteer').fill('1');
+  await page.getByTestId('tab-finance').click();
+  await expect(page.getByTestId('finance-status')).toContainText('Losing');
+});
+
+test('hardware is gated by era and unlocks as the calendar runs', async ({ page }) => {
+  await page.evaluate(() => window.__sfi.setMoney(1e6));
+  await page.getByTestId('tab-upgrades').click();
+  await expect(page.getByTestId('tier-lock')).toContainText('2001');
+  await expect(page.getByTestId('buy-tier')).toBeDisabled();
+  await page.evaluate(() => window.__sfi.advance(600));
+  await page.evaluate(() => window.__sfi.setMoney(1e6));
+  await expect(page.getByTestId('tier-lock')).toHaveCount(0);
+  await expect(page.getByTestId('buy-tier')).toBeEnabled();
+  await expect(page.getByTestId('date')).toContainText('2001');
+});
+
+test('events warn, run, and show on every tab', async ({ page }) => {
+  await page.evaluate(() => {
+    for (let i = 0; i < 1500 && !(window.__sfi.state.events.active || window.__sfi.state.events.pending); i++) window.__sfi.advance(1);
+  });
+  expect(await page.evaluate(() => !!(window.__sfi.state.events.active || window.__sfi.state.events.pending))).toBe(true);
+  await expect(page.getByTestId('event-banner')).toBeVisible();
+  await page.getByTestId('tab-events').click();
+  await expect(page.getByTestId('era')).toContainText('Dot-com');
+  await expect(page.locator('[data-testid="event-active"], [data-testid="event-pending"]')).toBeVisible();
 });

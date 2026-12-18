@@ -10,7 +10,7 @@
     "test": "vitest run",
     "sim": "tsx scripts/sim.ts",
     "e2e": "playwright test",
-    "check": "npm run typecheck && npm test && npm run sim -- --hours 2 --strategy greedy-roi --seed 1 && npm run build"
+    "check": "npm run typecheck && npm test && npm run sim -- --hours 2 --strategy greedy-roi --seeds 3 && npm run build"
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",

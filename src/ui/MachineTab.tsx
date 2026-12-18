@@ -21,7 +21,7 @@ function Goal() {
 function ClockControl() {
   const g = game.value;
   const clock = g.machine.clock;
-  const ss = steadyState(g.machine, clock);
+  const ss = steadyState(g, g.machine, clock);
   const income = ss.shutdown ? 0 : ss.throughput * g.market.billingPerReq;
   return (
     <div class="clock">

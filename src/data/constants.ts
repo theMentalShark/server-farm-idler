@@ -13,7 +13,20 @@ export const MB_PER_REQ = 0.5;
 export const GB_PER_REQ_PER_SEC = 0.02;
 export const BASE_BILLING_PER_REQ = 0.01;
 export const MARKETING_STEP = 1.25; // demand multiplier per marketing level
-export const START_MONEY = 40;
+export const START_MONEY = 30;
 export const OFFLINE_CAP_SEC = 8 * 3600;
 export const OFFLINE_CHUNK = 1;
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+
+// Phase 2: calendar, bills, market
+export const START_YEAR = 2000;
+export const SECONDS_PER_YEAR = 540; // 9 real minutes per game year, online only
+export const SECONDS_PER_MONTH = SECONDS_PER_YEAR / 12;
+export const HOURS_PER_SEC = 8760 / SECONDS_PER_YEAR;
+export const BASE_POWER_PRICE = 0.11; // $/kWh, drifts between 0.08 and 0.15
+export const POWER_BILL_SCALE = 0.35; // makes power about 15 to 20% of income
+export const BW_PER_MBPS_MONTH = 0.05; // x tier income scale
+export const DRIFT_INTERVAL = 10; // seconds between market drift steps
+export const EVENT_WARNING = 20;
+export const EVENT_GAP_MIN = 90;
+export const EVENT_GAP_MAX = 240;
