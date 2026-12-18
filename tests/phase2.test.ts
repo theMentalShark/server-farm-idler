@@ -64,6 +64,7 @@ describe('events change the best choice', () => {
     const order = (s: GameState) => candidates(s, bestPlan(s), 5).filter((c) => Number.isFinite(c.payback)).sort((x, y) => x.payback - y.payback).slice(0, 4).map((c) => c.label).join('>');
     // Web hosting is limited by customers here (47 req/s), so a rush of web visitors lifts it above storage.
     const web = grown(atx(['cpu-lite-g0', ...R(4, 'ram-m-g0'), 'nic-b-g0', 'psu-mid-g0', 'cooler-tower-g0', ...R(4, 'fan-g0')]), 2);
+    const small = grown(atx(['cpu-std-g0', ...R(2, 'ram-m-g0'), 'nic-b-g0', 'psu-mid-g0', 'cooler-tower-g0', ...R(2, 'fan-g0')]));
     const changed: Record<string, boolean> = {
       'crypto-boom': ranking(during(balanced(), 'crypto-boom')) !== ranking(balanced()),
       'ddos-wave': ranking(during(balanced(), 'ddos-wave')) !== ranking(balanced()),
@@ -71,7 +72,8 @@ describe('events change the best choice', () => {
       'gpu-generation': ranking(during(balanced(), 'gpu-generation')) !== ranking(balanced()),
       'black-friday': ranking(during(web, 'black-friday')) !== ranking(web),
       heatwave: bestClock(during(balanced(), 'heatwave'), balanced().machine) !== bestClock(balanced(), balanced().machine),
-      'energy-spike': bestClock(during(balanced(), 'energy-spike'), balanced().machine) !== bestClock(balanced(), balanced().machine),
+      // A small build earns little per watt, so dearer electricity makes a slower clock the better choice.
+      'energy-spike': bestClock(during(small, 'energy-spike'), small.machine) !== bestClock(small, small.machine),
       // Hardware gets 50% dearer and marketing does not, so marketing moves up the list.
       'chip-shortage': order(during(grown(STOCK, 0), 'chip-shortage')) !== order(grown(STOCK, 0)),
     };

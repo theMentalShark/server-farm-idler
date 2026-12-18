@@ -48,8 +48,8 @@ export interface PartDef {
 }
 
 export const GEN_YEARS = [2000, 2001, 2003, 2005, 2007];
-export const GEN_SCALE = [1, 5, 25, 125, 625]; // performance, demand, money
-export const GEN_POWER = [1, 3, 15, 75, 375]; // watts and cooling
+export const GEN_SCALE = [1, 4, 16, 64, 256]; // performance, demand, money
+export const GEN_POWER = [1, 3, 12, 48, 192]; // watts and cooling
 const SOCKETS = ['Socket 370', 'Socket 478', 'LGA 775', 'LGA 1156', 'LGA 2011'];
 const RAM_TYPES = ['SDRAM', 'DDR', 'DDR2', 'DDR3', 'DDR4'];
 /** Price multiplier per generation on top of the performance scale: newer parts cost a little more per unit. */
@@ -61,8 +61,8 @@ const add = (p: PartDef) => parts.push(p);
 // Cases: size is room units, and the main reason to pick a smaller or larger machine.
 add({ id: 'case-itx', kind: 'case', name: 'ITX cube', blurb: 'Tiny and cheap. One fan, a low-profile cooler and a small power supply.', year: 2000, gen: 0, price: 60, form: 'itx', size: 1, fanMounts: 1, airflow: 0.9, maxPsuClass: 1, maxCoolerClass: 1, staffPerMonth: 0 });
 add({ id: 'case-atx', kind: 'case', name: 'ATX tower', blurb: 'Room for a tower cooler, four fans and a mid-size power supply.', year: 2000, gen: 0, price: 90, form: 'atx', size: 2, fanMounts: 4, airflow: 1, maxPsuClass: 2, maxCoolerClass: 2, staffPerMonth: 0 });
-add({ id: 'case-2u', kind: 'case', name: 'Server 2U', blurb: 'Forced airflow, six fans and any power supply. Needs a spare room and a part-time admin.', year: 2002, gen: 0, price: 250, form: 'server', size: 3, fanMounts: 6, airflow: 1.25, maxPsuClass: 3, maxCoolerClass: 3, staffPerMonth: 10 });
-add({ id: 'case-rack', kind: 'case', name: 'Rack cabinet', blurb: 'Ten fans and the best airflow. Takes a whole garage and a full-time admin.', year: 2005, gen: 0, price: 900, form: 'server', size: 8, fanMounts: 10, airflow: 1.4, maxPsuClass: 3, maxCoolerClass: 3, staffPerMonth: 30 });
+add({ id: 'case-2u', kind: 'case', name: 'Server 2U', blurb: 'Forced airflow, six fans and any power supply. Needs a spare room and a part-time admin.', year: 2000.5, gen: 0, price: 250, form: 'server', size: 3, fanMounts: 6, airflow: 1.25, maxPsuClass: 3, maxCoolerClass: 3, staffPerMonth: 10 });
+add({ id: 'case-rack', kind: 'case', name: 'Rack cabinet', blurb: 'Ten fans and the best airflow. Takes a whole garage and a full-time admin.', year: 2003, gen: 0, price: 900, form: 'server', size: 8, fanMounts: 10, airflow: 1.4, maxPsuClass: 3, maxCoolerClass: 3, staffPerMonth: 30 });
 
 const FORMS: { form: Form; name: string; sockets: number; ram: number; cards: number; idle: number; price: number }[] = [
   { form: 'itx', name: 'ITX', sockets: 1, ram: 2, cards: 1, idle: 25, price: 70 },
@@ -75,9 +75,9 @@ const CPUS = [
   { key: 'pro', name: 'Pro', cores: 8, perCore: 36, coreW: 35, price: 260 },
 ];
 const RAMS = [
-  { key: 's', gb: 0.25, price: 20, watts: 1 },
-  { key: 'm', gb: 0.5, price: 36, watts: 1 },
-  { key: 'l', gb: 1, price: 64, watts: 2 },
+  { key: 's', gb: 0.5, price: 20, watts: 1 },
+  { key: 'm', gb: 1, price: 36, watts: 1 },
+  { key: 'l', gb: 2, price: 64, watts: 2 },
 ];
 const NICS = [
   { key: 'a', mbps: 20, price: 30, watts: 2 },

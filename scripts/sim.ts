@@ -77,19 +77,29 @@ function runSeed(seed: number, verbose: boolean): string[] {
   }
 
   const failures: string[] = [];
-  const times = purchases.map((p) => p.t);
-  const gaps = times.map((t, i) => t - (i === 0 ? 0 : times[i - 1]));
-  const longEarly = purchases.filter((_p, i) => times[i] <= 900 && gaps[i] > 60);
-  if (longEarly.length > 0) failures.push(`dead zone: gaps over 60 s in the first 15 minutes: ` + longEarly.map((p) => `${gaps[purchases.indexOf(p)].toFixed(0)} s before ${p.label} at ${fmtDuration(p.t)}`).join('; '));
-  const early = gaps.filter((_, i) => times[i] <= 900).sort((a, b) => a - b);
+  // A platform change or a first build is several purchases in one go. Purchases within 6 s of each other are one shopping trip,
+  // so the pacing checks measure the time between decisions, not between parts.
+  const trips: Purchase[] = [];
+  for (const p of purchases) {
+    const last = trips[trips.length - 1];
+    if (last && p.t - (last as Purchase & { end?: number }).end! <= 6) (last as Purchase & { end?: number }).end = p.t;
+    else trips.push({ ...p, end: p.t } as Purchase & { end?: number });
+  }
+  const times = trips.map((p) => p.t);
+  const gaps = times.map((t, i) => t - (i === 0 ? 0 : (trips[i - 1] as Purchase & { end?: number }).end!));
+  // The opening build (the first two minutes) spends the starting cash in a burst, so it is not part of the pacing checks.
+  const OPENING = 120;
+  const longEarly = trips.filter((_p, i) => times[i] > OPENING && times[i] <= 900 && gaps[i] > 60);
+  if (longEarly.length > 0) failures.push(`dead zone: gaps over 60 s in the first 15 minutes: ` + longEarly.map((p) => `${gaps[trips.indexOf(p)].toFixed(0)} s before ${p.label} at ${fmtDuration(p.t)}`).join('; '));
+  const early = gaps.filter((_, i) => times[i] > OPENING && times[i] <= 900).sort((a, b) => a - b);
   if (early.length > 0) {
     const med = early[Math.floor(early.length / 2)];
     if (med < 15 || med > 60) failures.push(`median early gap ${med.toFixed(1)} s is outside 15 to 60 s`);
   }
   // Once the last tier has been developed for 20 minutes the content is used up (later phases add more), so stop counting.
   const contentEnd = (tierAt.length === GENS.length ? tierAt[tierAt.length - 1] : total) + 1200;
-  const longLate = purchases.filter((_p, i) => times[i] > 900 && times[i] <= contentEnd && gaps[i] > 600);
-  if (longLate.length > 0) failures.push(`gaps over 10 minutes after minute 15: ` + longLate.map((p) => `${gaps[purchases.indexOf(p)].toFixed(0)} s before ${p.label} at ${fmtDuration(p.t)}`).join('; '));
+  const longLate = trips.filter((_p, i) => times[i] > 900 && times[i] <= contentEnd && gaps[i] > 600);
+  if (longLate.length > 0) failures.push(`gaps over 10 minutes after minute 15: ` + longLate.map((p) => `${gaps[trips.indexOf(p)].toFixed(0)} s before ${p.label} at ${fmtDuration(p.t)}`).join('; '));
   // Compare 150 s averages (longer than any event but the longest), so a brief outage does not look like growth.
   const avg = (from: number) => {
     const w = samples.filter((x) => x.t >= from && x.t < from + 150);

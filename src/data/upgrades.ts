@@ -11,7 +11,7 @@ export interface UpgradeDef {
 }
 
 export const UPGRADES: UpgradeDef[] = [
-  { id: 'marketing', name: 'Marketing', baseCost: 80, growth: 1.12, max: 40, blurb: '+25% customer demand. Starts over when you change generation.' },
+  { id: 'marketing', name: 'Marketing', baseCost: 80, growth: 1.12, max: 40, blurb: '+25% customer demand. Customers stay with you when you change generation, but more marketing costs more.' },
   { id: 'fastRestart', name: 'Watchdog timer', baseCost: 400, growth: 1.5, max: 3, blurb: 'Recover faster after a shutdown.' },
 ];
 

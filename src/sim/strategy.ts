@@ -1,6 +1,6 @@
 import { CLOCK_MAX, CLOCK_MIN } from '../data/constants';
 import { JOBS, getJob, type JobId } from '../data/jobs';
-import { PARTS, getPart, type PartDef, type PartKind } from '../data/parts';
+import { PARTS, getPart, type PartDef, type PartKind, FORM_RANK } from '../data/parts';
 import { ROOMS } from '../data/rooms';
 import { apply, canInstall, isMaxed, partPrice, roomCapacity, upgradeCost } from './apply';
 import { buildParts, resaleValue } from './build';
@@ -16,13 +16,16 @@ const SOFT_P = 6;
  * Unlike a hard minimum it rewards raising a stage that is tied for the bottleneck,
  * so the greedy buyer never stalls on ties.
  */
+const SAFE_TEMP = 82;
 export function softNet(s: GameState, m: Machine, clock: number): { value: number; shutdown: boolean; temp: number } {
   const ss = steadyState(s, m, clock);
   let gross = 0;
   for (const j of ss.jobCaps) {
     gross += j.price * Math.pow(j.caps.reduce((a, x) => a + Math.pow(x, -SOFT_P), 0), -1 / SOFT_P);
   }
-  return { value: gross - ss.bills.total, shutdown: ss.shutdown, temp: ss.temp };
+  // A machine that runs hotter than the safe limit at this clock is not a working machine: it throttles and a heatwave shuts it down.
+  const unsafe = ss.shutdown || ss.temp > SAFE_TEMP;
+  return { value: unsafe ? -ss.bills.total : gross - ss.bills.total, shutdown: ss.shutdown, temp: ss.temp };
 }
 
 /** Best clock for the given machine: highest soft net income that stays below `safeTemp`. */
@@ -57,14 +60,18 @@ export function bestPlan(s: GameState, m: Machine = s.machine): Plan {
   const probe = (w: Record<JobId, number>) => softNet(withJobs(s, w, { ...m, clock: 1 }), { ...m, clock: 1 }, 1).value;
   const scored = unlocked.map((j) => ({ id: j.id, v: probe(single(j.id)) })).sort((a, b) => b.v - a.v);
   let weights = single(scored[0]?.id ?? 'web');
-  if (scored.length > 1) {
-    let bestV = scored[0].v;
-    for (const f of [0.5, 0.7]) {
-      const mix = { ...perJob(0), [scored[0].id]: f, [scored[1].id]: 1 - f };
-      const v = probe(mix);
-      if (v > bestV * 1.02) {
-        bestV = v;
-        weights = mix;
+  // A mix of two jobs that lean on different stages uses more of the machine than either alone.
+  let bestV = scored[0]?.v ?? 0;
+  const top = scored.slice(0, 4);
+  for (let i = 0; i < top.length; i++) {
+    for (let k = i + 1; k < top.length; k++) {
+      for (const f of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+        const mix = { ...perJob(0), [top[i].id]: f, [top[k].id]: 1 - f };
+        const v = probe(mix);
+        if (v > bestV * 1.02) {
+          bestV = v;
+          weights = mix;
+        }
       }
     }
   }
@@ -171,9 +178,9 @@ function platformMoves(s: GameState, ceiling: number): Action[][] {
   if (!b.board) return out;
   const cur = getPart(b.board.def);
   const owned = buildParts(b);
-  const boards = available(s, 'board').filter((d) => d.gen > cur.gen || (d.gen === cur.gen && d.form !== cur.form));
+  const boards = available(s, 'board').filter((d) => d.gen > cur.gen || (d.gen === cur.gen && FORM_RANK[d.form!] > FORM_RANK[cur.form!]));
   const maxGen = Math.max(...boards.map((d) => d.gen), cur.gen);
-  for (const board of boards.filter((d) => d.gen >= cur.gen && d.gen <= Math.min(maxGen, cur.gen + 2))) {
+  for (const board of boards.filter((d) => d.gen >= cur.gen && d.gen <= Math.min(maxGen, cur.gen + 1))) {
     // Case: keep the current one if the board fits and it is not too small for the cooler we want.
     const cases = available(s, 'case').filter((c) => c.form === 'server' || c.form === board.form || (board.form === 'itx'));
     const caseOpts = cases.filter((c) => (b.case && getPart(b.case.def).id === c.id) || true).filter((c) => (['itx', 'atx', 'server'].indexOf(board.form!) <= ['itx', 'atx', 'server'].indexOf(c.form!)));
@@ -185,11 +192,11 @@ function platformMoves(s: GameState, ceiling: number): Action[][] {
       const cooler = coolers[0];
       if (!cooler) continue;
       for (const cpu of available(s, 'cpu').filter((c) => c.gen === board.gen)) {
-        const need = board.idleW! + cpu.cores! * cpu.coreW! * board.sockets! * 0.7;
+        const need = board.idleW! + cpu.cores! * cpu.coreW! * board.sockets! * 0.7; // sized for a full set of CPUs so the machine can grow
         const psu = available(s, 'psu').filter((p) => p.partClass! <= kase.maxPsuClass! && p.gen === board.gen && p.watts! > need).sort((x, y) => x.price - y.price)[0];
         if (!psu) continue;
         for (const ram of available(s, 'ram').filter((r) => r.gen === board.gen)) {
-          for (const nRam of new Set([Math.min(2, board.ramSlots!), board.ramSlots!])) {
+          for (const nCpu of new Set([1, board.sockets!])) for (const nRam of new Set([Math.min(2, board.ramSlots!), board.ramSlots!])) {
             for (const nFans of new Set([0, Math.min(2, kase.fanMounts!), kase.fanMounts!])) {
               const acts: Action[] = [];
               if (room) acts.push({ type: 'rentRoom', room: room.id });
@@ -198,7 +205,9 @@ function platformMoves(s: GameState, ceiling: number): Action[][] {
               const keepIds = new Set(keepNics.map((p) => p.iid));
               for (const p of owned) if (!keepIds.has(p.iid)) acts.push({ type: 'sell', iid: p.iid });
               acts.push({ type: 'buy', def: kase.id }, { type: 'buy', def: board.id });
-              for (let i = 0; i < board.sockets!; i++) acts.push({ type: 'buy', def: cpu.id });
+              // network cards that stay were moved to storage when the board came out: put them back
+              for (const n of keepNics) acts.push({ type: 'install', iid: n.iid });
+              for (let i = 0; i < nCpu; i++) acts.push({ type: 'buy', def: cpu.id });
               for (let i = 0; i < nRam; i++) acts.push({ type: 'buy', def: ram.id });
               acts.push({ type: 'buy', def: psu.id }, { type: 'buy', def: cooler.id });
               for (let i = 0; i < nFans; i++) acts.push({ type: 'buy', def: `fan-g${board.gen}` });

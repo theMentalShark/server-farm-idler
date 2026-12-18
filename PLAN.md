@@ -219,7 +219,7 @@ Why: buying "+1 core" and "+1 memory" in a fixed order felt brainless. The playe
 
 | Part | What it sets |
 |---|---|
-| Case | Form factor and size. Size is the rent bill. Fan mounts, base cooling, the largest board and power supply it takes, the tallest cooler it clears. |
+| Case | Form factor and size (1, 2, 3 or 8 units). Size must fit the room you rent; the room sets the rent. Fan mounts, base cooling, the largest board and power supply it takes, the tallest cooler it clears. |
 | Motherboard | Form factor (ITX, ATX, server), CPU socket type and count, RAM type and slots, card slots, idle watts, price. |
 | CPU | Socket, cores, requests per core, watts, price. |
 | RAM stick | Type, size, watts, price. |
@@ -235,7 +235,7 @@ Why: buying "+1 core" and "+1 memory" in a fixed order felt brainless. The playe
 **Selling.** Any part can be sold, mounted or not. Resale is a fraction of the price paid, falling with game-years of age down to a floor, and always below the price paid, so buying and selling in a loop always loses money. Full slots are what force a swap: the net cost of an upgrade is the new price minus the resale of what leaves.
 
 **Rules that keep it fair (each has a test).**
-1. Size feeds the existing space-rent bill (sum of case sizes). No other use yet.
+1. Size is room capacity: a closet holds 2 units, a spare room 3, a garage 8. The room sets the rent, a case that does not fit cannot be bought, and for now a room holds one machine (several machines per room is open, see DECISIONS.md).
 2. Resale comes from the price paid, not the current market, so shortages and Black Friday cannot be exploited.
 3. No softlock: in every era, starting cash (or cash plus resale of what you own) buys a working build.
 4. Every incompatible pair gives a specific sentence.

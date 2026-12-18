@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  apply, canInstall, derive, newGame, partPrice, rescue, resaleValue, buildParts, installReason, rescue as _r,
+  apply, canInstall, upgradeCost, derive, newGame, partPrice, rescue, resaleValue, buildParts, installReason, rescue as _r,
   type GameState,
 } from '../src/sim';
 import { FORM_NAME, PARTS, getPart, GEN_YEARS } from '../src/data/parts';
@@ -176,11 +176,13 @@ describe('buying, selling and swapping', () => {
     expect(canInstall(s, getPart('ram-m-g0'))).toMatch(/SDRAM/);
   });
 
-  it('marketing starts over when the generation changes', () => {
+  it('marketing is kept when the generation changes, but more of it costs more', () => {
     let s = { ...withParts(STOCK, { money: 1e6, calendar: 2 * SECONDS_PER_YEAR }), marketing: 9 };
+    const before = upgradeCost(s, 'marketing');
     s = buy(s, 'board-atx-g1').state;
-    expect(s.marketing).toBe(0);
+    expect(s.marketing).toBe(9);
     expect(s.gen).toBe(1);
+    expect(upgradeCost(s, 'marketing')).toBeCloseTo(before * 4, 9);
   });
 });
 

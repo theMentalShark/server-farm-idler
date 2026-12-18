@@ -56,14 +56,22 @@ function fail(state: GameState, reason: string): Result<GameState> {
 function detach(state: GameState, iid: number): GameState {
   const m = state.machine;
   const built = reconcile(take(m.build, iid), roomCapacity(state));
-  return {
+  return coolIfDismantled(state, {
     ...state,
     inventory: [...state.inventory.filter((p) => p.iid !== iid), ...built.evicted],
     machine: { ...m, build: built.build },
-  };
+  });
 }
 
 /** Installs a part into the build. The caller has already checked installReason. */
+const powered = (s: GameState) => s.machine.build.case !== null && s.machine.build.board !== null && s.machine.build.cpus.length > 0 && s.machine.build.ram.length > 0 && s.machine.build.psu !== null && s.machine.build.cooler !== null;
+
+/** A machine that is taken apart cools to room temperature and comes back up fresh. */
+function coolIfDismantled(before: GameState, after: GameState): GameState {
+  if (powered(before) && !powered(after)) return { ...after, machine: { ...after.machine, temp: 25, status: 'running', shutdownTimer: 0 } };
+  return after;
+}
+
 function installPart(state: GameState, part: Part): GameState {
   const def = getPart(part.def);
   const placed = place(state.machine.build, part);
@@ -73,8 +81,8 @@ function installPart(state: GameState, part: Part): GameState {
     inventory: [...state.inventory.filter((p) => p.iid !== part.iid), ...(placed.displaced ? [placed.displaced] : []), ...built.evicted],
     machine: { ...state.machine, build: built.build },
   };
-  // A new generation means a new kind of customer: marketing starts over.
-  if (def.kind === 'board' && def.gen !== state.gen) next = { ...next, gen: def.gen, marketing: 0 };
+  // Customers stay with you across generations; only the price of more marketing follows the new scale.
+  if (def.kind === 'board' && def.gen !== state.gen) next = { ...next, gen: def.gen };
   return next;
 }
 

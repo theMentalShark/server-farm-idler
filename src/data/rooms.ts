@@ -11,8 +11,8 @@ export interface RoomDef {
 
 export const ROOMS: RoomDef[] = [
   { id: 'closet', name: 'Spare closet', capacity: 2, rent: 10, year: 2000, blurb: 'Fits an ITX cube or an ATX tower.' },
-  { id: 'room', name: 'Spare room', capacity: 3, rent: 60, year: 2002, blurb: 'Fits a 2U server.' },
-  { id: 'garage', name: 'Garage', capacity: 8, rent: 300, year: 2005, blurb: 'Fits a rack cabinet.' },
+  { id: 'room', name: 'Spare room', capacity: 3, rent: 60, year: 2000.5, blurb: 'Fits a 2U server.' },
+  { id: 'garage', name: 'Garage', capacity: 8, rent: 300, year: 2003, blurb: 'Fits a rack cabinet.' },
 ];
 
 export function getRoom(id: string): RoomDef {
