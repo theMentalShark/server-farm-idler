@@ -5,6 +5,7 @@ import {
 import { EVENTS, getEvent } from '../data/events';
 import { JOBS } from '../data/jobs';
 import type { Rng } from '../util/rng';
+import { rescue } from './apply';
 import { derive } from './derive';
 import { yearOf } from './effects';
 import type { GameState } from './types';
@@ -20,6 +21,11 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 export function step(state: GameState, dt: number, rng: Rng, opts: StepOptions = {}): GameState {
   const m = state.machine;
   const d = derive(state, opts.offline === true);
+  if (d.missing) {
+    // With nothing runnable and nothing left to build one from, a salvaged starter set arrives.
+    const saved = rescue(state);
+    if (saved !== state) return step(saved, dt, rng, opts);
+  }
   const k = 1 - Math.exp(-dt / TAU);
   let temp = m.temp + (d.equilibriumTemp - m.temp) * k;
   let status = m.status;

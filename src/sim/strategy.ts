@@ -1,11 +1,12 @@
 import { CLOCK_MAX, CLOCK_MIN } from '../data/constants';
 import { JOBS, getJob, type JobId } from '../data/jobs';
-import { getTier, nextTier } from '../data/tiers';
-import { UPGRADES } from '../data/upgrades';
-import { apply, isLocked, isMaxed, slotCost, tierLockReason, tierPrice, upgradeCost } from './apply';
+import { PARTS, getPart, type PartDef, type PartKind } from '../data/parts';
+import { ROOMS } from '../data/rooms';
+import { apply, canInstall, isMaxed, partPrice, roomCapacity, upgradeCost } from './apply';
+import { buildParts, resaleValue } from './build';
 import { steadyState } from './derive';
 import { jobUnlocked, yearOf } from './effects';
-import { newMachine, perJob } from './state';
+import { perJob } from './state';
 import type { Action, GameState, Machine } from './types';
 
 const SOFT_P = 6;
@@ -25,10 +26,10 @@ export function softNet(s: GameState, m: Machine, clock: number): { value: numbe
 }
 
 /** Best clock for the given machine: highest soft net income that stays below `safeTemp`. */
-export function bestClock(s: GameState, m: Machine, safeTemp = 82): number {
+export function bestClock(s: GameState, m: Machine, safeTemp = 82, stepC = 0.05): number {
   let best = CLOCK_MIN;
   let bestV = -Infinity;
-  for (let c = CLOCK_MIN; c <= CLOCK_MAX + 1e-9; c += 0.05) {
+  for (let c = CLOCK_MIN; c <= CLOCK_MAX + 1e-9; c += stepC) {
     const r = softNet(s, m, c);
     if (r.shutdown || r.temp > safeTemp) continue;
     if (r.value > bestV + 1e-12) {
@@ -81,66 +82,207 @@ export function bestPlan(s: GameState, m: Machine = s.machine): Plan {
 
 /** Value used to compare purchases. */
 export function potentialIncome(s: GameState, m: Machine = s.machine): number {
+  if (!bootable(m)) return 0;
   return bestPlan(s, m).value;
 }
 
-/** Share of the current upgrades a new tier is assumed to have when the greedy buyer values it. */
-export const TIER_PROJECTION = 0.4;
+const bootable = (m: Machine) => m.build.case !== null && m.build.board !== null && m.build.cpus.length > 0 && m.build.ram.length > 0 && m.build.psu !== null && m.build.cooler !== null;
+
+/** Value of a state under fixed job weights, at the best clock (coarse, for speed). */
+function valueOf(s: GameState, weights: Record<JobId, number>): number {
+  if (!bootable(s.machine)) return 0;
+  const st = withJobs(s, weights, s.machine);
+  const c = bestClock(st, st.machine, 82, 0.1);
+  return softNet(st, { ...st.machine, clock: c }, c).value;
+}
 
 export interface Choice {
-  action: Action;
+  actions: Action[];
   label: string;
+  /** Cash needed in total: what is bought minus what is sold. */
   cost: number;
   delta: number;
   payback: number;
-  /** Action needed first (a locked upgrade needs its slot). */
-  prerequisite?: Action;
 }
 
-/** Every purchase the greedy-ROI strategy would consider right now. */
-export function candidates(s: GameState, plan: Plan): Choice[] {
-  const base = plan.value;
-  const out: Choice[] = [];
-  const planned = { ...s, jobs: plan.weights };
-  for (const u of UPGRADES) {
-    if (isMaxed(s, u.id)) continue;
-    const locked = isLocked(s, u.id);
-    const slotC = locked && u.slot ? slotCost(s, u.slot) : 0;
-    const cost = upgradeCost(s, u.id) + slotC;
-    const hypo: Machine = {
-      ...s.machine,
-      owned: { ...s.machine.owned, [u.id]: s.machine.owned[u.id] + 1 },
-      unlocked: { ...s.machine.unlocked },
-    };
-    if (u.slot) hypo.unlocked[u.slot] = true;
-    const delta = potentialIncome(planned, hypo) - base;
-    out.push({
-      action: { type: 'buyUpgrade', id: u.id },
-      prerequisite: locked && u.slot ? { type: 'unlockSlot', slot: u.slot } : undefined,
-      label: `${u.name}${locked ? ' (+slot)' : ''}`,
-      cost,
-      delta,
-      payback: delta > 1e-12 ? cost / delta : Infinity,
-    });
+/** Runs actions on a copy of the state with unlimited cash. Null if any is illegal. */
+function simulate(s: GameState, actions: Action[]): GameState | null {
+  let st: GameState = { ...s, money: 1e15 };
+  for (const a of actions) {
+    const r = apply(st, a);
+    if (!r.ok) return null;
+    st = r.state;
   }
-  const nt = nextTier(s.machine.tierId);
-  if (nt && !tierLockReason(s, nt)) {
-    // A new tier is judged by what it becomes once developed, not by its stock state.
-    const fresh = newMachine(nt.id, s.machine.owned.fastRestart);
-    for (const u of UPGRADES) {
-      if (u.id === 'fastRestart') continue;
-      fresh.owned[u.id] = Math.max(fresh.owned[u.id], Math.min(Math.floor(s.machine.owned[u.id] * TIER_PROJECTION), u.max(getTier(nt.id))));
+  return st;
+}
+
+function netCost(s: GameState, actions: Action[]): number {
+  let cost = 0;
+  const sold = new Set<number>();
+  for (const a of actions) {
+    if (a.type === 'buy') {
+      cost += partPrice(s, getPart(a.def));
+      if (a.replace !== undefined && !sold.has(a.replace)) {
+        const f = ownedMap(s).get(a.replace);
+        if (f) cost -= resaleValue(s, f);
+        sold.add(a.replace);
+      }
+    } else if (a.type === 'sell' && !sold.has(a.iid)) {
+      const f = ownedMap(s).get(a.iid);
+      if (f) cost -= resaleValue(s, f);
+      sold.add(a.iid);
+    } else if (a.type === 'buyUpgrade') cost += upgradeCost(s, a.id);
+  }
+  return cost;
+}
+
+const ownedMap = (s: GameState) => new Map([...buildParts(s.machine.build), ...s.inventory].map((p) => [p.iid, p]));
+const available = (s: GameState, kind: PartKind): PartDef[] => PARTS.filter((p) => p.kind === kind && yearOf(s) >= p.year);
+const weakness = (d: PartDef) => (d.kind === 'ram' ? d.gb! : d.kind === 'nic' ? d.mbps! : d.kind === 'cpu' ? d.cores! * d.perCore! : d.cool ?? 0);
+const SINGLE_KINDS = new Set<PartKind>(['psu', 'cooler']);
+
+/** One-part moves: add to a free slot, or replace the weakest part of a full set, or swap the power supply or cooler. */
+function singleMoves(s: GameState): Action[][] {
+  const out: Action[][] = [];
+  const b = s.machine.build;
+  for (const kind of ['cpu', 'ram', 'nic', 'psu', 'cooler', 'fan'] as PartKind[]) {
+    const installed = buildParts(b).filter((p) => getPart(p.def).kind === kind);
+    for (const d of available(s, kind)) {
+      const direct = canInstall(s, d);
+      if (SINGLE_KINDS.has(kind)) {
+        const cur = installed[0];
+        if (cur && cur.def !== d.id && !direct) out.push([{ type: 'buy', def: d.id, replace: cur.iid }]);
+      } else if (!direct) {
+        out.push([{ type: 'buy', def: d.id }]);
+      } else if (installed.length > 0 && /full|used/.test(direct)) {
+        const weakest = installed.reduce((a, p) => (weakness(getPart(p.def)) < weakness(getPart(a.def)) ? p : a));
+        if (weakness(getPart(weakest.def)) < weakness(d)) out.push([{ type: 'buy', def: d.id, replace: weakest.iid }]);
+      }
     }
-    fresh.unlocked = {
-      memory: fresh.unlocked.memory || s.machine.unlocked.memory,
-      uplink: fresh.unlocked.uplink || s.machine.unlocked.uplink,
-      power: fresh.unlocked.power || s.machine.unlocked.power,
-    };
-    const price = tierPrice(s, nt);
-    const delta = potentialIncome(planned, fresh) - base;
-    out.push({ action: { type: 'buyTier' }, label: `Tier: ${nt.name}`, cost: price, delta, payback: delta > 1e-12 ? price / delta : Infinity });
+  }
+  if (!isMaxed(s, 'marketing')) out.push([{ type: 'buyUpgrade', id: 'marketing' }]);
+  return out;
+}
+
+/** Whole-machine moves: a different board (new generation or form factor) with a fresh set of parts around it. */
+function platformMoves(s: GameState, ceiling: number): Action[][] {
+  const out: Action[][] = [];
+  const b = s.machine.build;
+  if (!b.board) return out;
+  const cur = getPart(b.board.def);
+  const owned = buildParts(b);
+  const boards = available(s, 'board').filter((d) => d.gen > cur.gen || (d.gen === cur.gen && d.form !== cur.form));
+  const maxGen = Math.max(...boards.map((d) => d.gen), cur.gen);
+  for (const board of boards.filter((d) => d.gen >= cur.gen && d.gen <= Math.min(maxGen, cur.gen + 2))) {
+    // Case: keep the current one if the board fits and it is not too small for the cooler we want.
+    const cases = available(s, 'case').filter((c) => c.form === 'server' || c.form === board.form || (board.form === 'itx'));
+    const caseOpts = cases.filter((c) => (b.case && getPart(b.case.def).id === c.id) || true).filter((c) => (['itx', 'atx', 'server'].indexOf(board.form!) <= ['itx', 'atx', 'server'].indexOf(c.form!)));
+    for (const kase of caseOpts) {
+      const room = kase.size! > roomCapacity(s) ? ROOMS.filter((r) => yearOf(s) >= r.year && r.capacity >= kase.size!).sort((x, y) => x.rent - y.rent)[0] : null;
+      if (kase.size! > roomCapacity(s) && !room) continue;
+      const maxCl = kase.maxCoolerClass!;
+      const coolers = available(s, 'cooler').filter((c) => c.gen === board.gen && c.partClass! <= maxCl).sort((x, y) => y.partClass! - x.partClass!);
+      const cooler = coolers[0];
+      if (!cooler) continue;
+      for (const cpu of available(s, 'cpu').filter((c) => c.gen === board.gen)) {
+        const need = board.idleW! + cpu.cores! * cpu.coreW! * board.sockets! * 0.7;
+        const psu = available(s, 'psu').filter((p) => p.partClass! <= kase.maxPsuClass! && p.gen === board.gen && p.watts! > need).sort((x, y) => x.price - y.price)[0];
+        if (!psu) continue;
+        for (const ram of available(s, 'ram').filter((r) => r.gen === board.gen)) {
+          for (const nRam of new Set([Math.min(2, board.ramSlots!), board.ramSlots!])) {
+            for (const nFans of new Set([0, Math.min(2, kase.fanMounts!), kase.fanMounts!])) {
+              const acts: Action[] = [];
+              if (room) acts.push({ type: 'rentRoom', room: room.id });
+              // sell everything that has to come out, then buy the new set
+              const keepNics = owned.filter((p) => getPart(p.def).kind === 'nic').slice(0, board.cardSlots!);
+              const keepIds = new Set(keepNics.map((p) => p.iid));
+              for (const p of owned) if (!keepIds.has(p.iid)) acts.push({ type: 'sell', iid: p.iid });
+              acts.push({ type: 'buy', def: kase.id }, { type: 'buy', def: board.id });
+              for (let i = 0; i < board.sockets!; i++) acts.push({ type: 'buy', def: cpu.id });
+              for (let i = 0; i < nRam; i++) acts.push({ type: 'buy', def: ram.id });
+              acts.push({ type: 'buy', def: psu.id }, { type: 'buy', def: cooler.id });
+              for (let i = 0; i < nFans; i++) acts.push({ type: 'buy', def: `fan-g${board.gen}` });
+              if (netCost(s, acts) <= ceiling) out.push(acts);
+            }
+          }
+        }
+      }
+    }
   }
   return out;
+}
+
+const labelOf = (acts: Action[]): string => {
+  const buys = acts.filter((a): a is Extract<Action, { type: 'buy' }> => a.type === 'buy');
+  if (buys.length === 0) return acts[0]?.type === 'buyUpgrade' ? 'Marketing' : 'Move';
+  if (buys.length === 1) return getPart(buys[0].def).name + (buys[0].replace !== undefined ? ' (swap)' : '');
+  const board = buys.find((a) => getPart(a.def).kind === 'board');
+  return board ? `Platform: ${getPart(board.def).name}` : `${buys.length} parts`;
+};
+
+/** The cheapest working computer, then upgrades with what is left, for a bot with nothing built. */
+export function starterBuild(s: GameState, budget: number): Action[] | null {
+  let best: { acts: Action[]; value: number } | null = null;
+  const plan = { ...perJob(0), web: 1 };
+  for (const kase of available(s, 'case').filter((c) => c.size! <= roomCapacity(s))) {
+    for (const board of available(s, 'board').filter((d) => d.gen === 0 && ['itx', 'atx', 'server'].indexOf(d.form!) <= ['itx', 'atx', 'server'].indexOf(kase.form!))) {
+      const by = (k: PartKind, f: (d: PartDef) => boolean) => available(s, k).filter(f).sort((x, y) => x.price - y.price)[0];
+      const cpu = by('cpu', (d) => d.gen === 0);
+      const ram = by('ram', (d) => d.gen === 0);
+      const cooler = by('cooler', (d) => d.gen === 0 && d.partClass! <= kase.maxCoolerClass!);
+      const psu = by('psu', (d) => d.gen === 0 && d.partClass! <= kase.maxPsuClass! && d.watts! > board.idleW! + cpu.cores! * cpu.coreW! * 0.7 + 4);
+      if (!cpu || !ram || !cooler || !psu) continue;
+      let acts: Action[] = [{ type: 'buy', def: kase.id }, { type: 'buy', def: board.id }, { type: 'buy', def: cpu.id }, { type: 'buy', def: ram.id }, { type: 'buy', def: psu.id }, { type: 'buy', def: cooler.id }];
+      let st = simulate({ ...s, money: 0 }, acts);
+      let spent = netCost(s, acts);
+      if (!st || spent > budget) continue;
+      // Spend what is left on the best-paying one-part upgrades.
+      for (let i = 0; i < 40; i++) {
+        const base = valueOf(st, plan);
+        let pick: { a: Action[]; v: number; c: number } | null = null;
+        for (const mv of singleMoves(st)) {
+          if (mv[0].type === 'buyUpgrade') continue;
+          const c = netCost(st, mv);
+          if (spent + c > budget) continue;
+          const after = simulate(st, mv);
+          if (!after) continue;
+          const v = valueOf(after, plan) - base;
+          if (v > 1e-9 && (!pick || v / c > pick.v / pick.c)) pick = { a: mv, v, c };
+        }
+        if (!pick) break;
+        acts = [...acts, ...pick.a];
+        spent += pick.c;
+        st = simulate(st, pick.a)!;
+      }
+      const value = valueOf(st!, plan);
+      if (!best || value > best.value) best = { acts, value };
+    }
+  }
+  return best?.acts ?? null;
+}
+
+let cacheKey = '';
+let cached: Choice[] = [];
+
+/** Every purchase the greedy-ROI strategy would consider right now. */
+export function candidates(s: GameState, plan: Plan, income = 0): Choice[] {
+  const b = s.machine.build;
+  const sig = buildParts(b).map((p) => p.def).join(',') + '|' + s.inventory.length + '|' + s.marketing + '|' + s.room + '|' + Math.floor(yearOf(s)) + '|' + Object.entries(plan.weights).map(([k, v]) => `${k}${v.toFixed(2)}`).join('') + '|' + Math.floor(Math.log2(Math.max(2, s.money + income * 300))) + '|' + (s.events.active?.id ?? '');
+  if (sig === cacheKey) return cached.map((c) => ({ ...c }));
+  const ceiling = s.money + income * 300;
+  const base = valueOf(s, plan.weights);
+  const out: Choice[] = [];
+  const moves = [...singleMoves(s), ...platformMoves(s, ceiling)];
+  for (const acts of moves) {
+    const after = simulate(s, acts);
+    if (!after) continue;
+    const cost = netCost(s, acts);
+    const delta = valueOf(after, plan.weights) - base;
+    out.push({ actions: acts, label: labelOf(acts), cost: Math.max(0, cost), delta, payback: delta > Math.max(1e-9, Math.abs(base) * 1e-4) ? Math.max(0, cost) / delta : Infinity });
+  }
+  cacheKey = sig;
+  cached = out;
+  return out.map((c) => ({ ...c }));
 }
 
 export interface Decision {
@@ -151,22 +293,23 @@ export interface Decision {
 /**
  * "Always buy best payback" among options reachable within `maxWaitSec` of income.
  * It waits for the best reachable one rather than buying a worse one now, and saves for a
- * much better deal (such as a new tier) when that is within `maxSaveSec`.
+ * much better deal (such as a new platform) when that is within `maxSaveSec`.
  */
 export function greedyDecision(s: GameState, income: number, maxWaitSec = 40, maxSaveSec = 40): Decision {
+  if (!bootable(s.machine)) {
+    const plan: Plan = { weights: { ...perJob(0), web: 1 }, clock: 1, value: 0 };
+    const acts = starterBuild(s, s.money * 0.92);
+    if (!acts) return { plan };
+    return { plan, buy: { actions: acts, label: 'First computer', cost: netCost(s, acts), delta: 1, payback: 0 } };
+  }
   const plan = bestPlan(s);
-  const list = candidates(s, plan);
+  const list = candidates(s, plan, income);
   const useful = list.filter((c) => Number.isFinite(c.payback)).sort((a, b) => a.payback - b.payback);
   const reachable = useful.filter((c) => c.cost <= s.money + income * maxWaitSec);
   const best = reachable[0];
   const top = useful[0];
   const saving = top && top !== best && top.cost <= s.money + income * maxSaveSec && top.payback * 3 < (best ? best.payback : Infinity);
-  let pick: Choice | undefined = !saving && best && best.cost <= s.money ? best : undefined;
-  // Buy a needed slot first so a bundle purchase does not become one long wait.
-  if (!pick && !saving && best?.prerequisite?.type === 'unlockSlot') {
-    const slotC = slotCost(s, best.prerequisite.slot);
-    if (slotC <= s.money) pick = { action: best.prerequisite, label: `Unlock ${best.prerequisite.slot} slot`, cost: slotC, delta: 0, payback: 0 };
-  }
+  const pick: Choice | undefined = !saving && best && best.cost <= s.money ? best : undefined;
   return { plan, buy: pick };
 }
 
@@ -182,12 +325,11 @@ export function execute(s: GameState, d: Decision): GameState {
     }
   }
   if (d.buy) {
-    if (d.buy.prerequisite && d.buy.action.type !== 'unlockSlot') {
-      const r = apply(st, d.buy.prerequisite);
-      if (r.ok) st = r.state;
+    for (const a of d.buy.actions) {
+      const r = apply(st, a);
+      if (!r.ok) return s; // never half-apply a bundle
+      st = r.state;
     }
-    const r = apply(st, d.buy.action);
-    if (r.ok) st = r.state;
   }
   return st;
 }

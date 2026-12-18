@@ -1,14 +1,30 @@
 import type { JobId } from '../data/jobs';
 
-export type UpgradeId = 'core' | 'memory' | 'uplink' | 'psu' | 'heatsink' | 'fan' | 'marketing' | 'fastRestart';
-export type SlotId = 'memory' | 'uplink' | 'power';
+export type UpgradeId = 'marketing' | 'fastRestart';
 export type Status = 'running' | 'throttled' | 'shutdown';
 export type Stage = 'demand' | 'network' | 'memory' | 'compute' | 'heat';
 
+/** One bought part. `paid` is what it cost, which is what resale is based on; `at` is the calendar time bought. */
+export interface Part {
+  iid: number;
+  def: string;
+  paid: number;
+  at: number;
+}
+
+export interface Build {
+  case: Part | null;
+  board: Part | null;
+  cpus: Part[];
+  ram: Part[];
+  nics: Part[];
+  psu: Part | null;
+  cooler: Part | null;
+  fans: Part[];
+}
+
 export interface Machine {
-  tierId: string;
-  owned: Record<UpgradeId, number>;
-  unlocked: Record<SlotId, boolean>;
+  build: Build;
   clock: number;
   temp: number;
   status: Status;
@@ -47,19 +63,31 @@ export interface GameState {
   reputation: number;
   /** Player-chosen share weights per job. */
   jobs: Record<JobId, number>;
+  /** Parts you own that are not installed. */
+  inventory: Part[];
+  nextIid: number;
+  room: string;
+  /** Marketing and fast-restart levels belong to the business, not to a machine. */
+  marketing: number;
+  restart: number;
+  /** Generation of the last board installed; marketing starts over when it changes. */
+  gen: number;
   machine: Machine;
   market: Market;
   events: EventsState;
-  stats: { shutdowns: number; purchases: number; tierUps: number };
+  stats: { shutdowns: number; purchases: number; sales: number; rescues: number };
   lastSavedAt: number;
 }
 
 export type Action =
+  | { type: 'buy'; def: string; /** Sell this part (by iid) first and put the new one in its place. */ replace?: number }
+  | { type: 'install'; iid: number }
+  | { type: 'uninstall'; iid: number }
+  | { type: 'sell'; iid: number }
+  | { type: 'rentRoom'; room: string }
   | { type: 'buyUpgrade'; id: UpgradeId }
-  | { type: 'unlockSlot'; slot: SlotId }
   | { type: 'setClock'; clock: number }
-  | { type: 'setJob'; job: JobId; weight: number }
-  | { type: 'buyTier' };
+  | { type: 'setJob'; job: JobId; weight: number };
 
 export type Result<T> = { ok: true; state: T } | { ok: false; reason: string; state: T };
 
@@ -108,6 +136,8 @@ export interface Derived {
   heatFactor: number;
   limiter: 'none' | 'heat' | 'power';
   cores: number;
+  /** Why there is no working computer yet, or null. */
+  missing: string | null;
   memoryGB: number;
   uplinkMbps: number;
   restartDelay: number;

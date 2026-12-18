@@ -1,6 +1,7 @@
-import { SAVE_VERSION } from '../data/constants';
-import { UPGRADES } from '../data/upgrades';
-import { TIERS } from '../data/tiers';
+import { AMBIENT, SAVE_VERSION, START_MONEY } from '../data/constants';
+import { RESTART_DELAYS } from '../data/upgrades';
+import { isPartId } from '../data/parts';
+import { ROOMS } from '../data/rooms';
 import { EVENTS } from '../data/events';
 import { JOBS } from '../data/jobs';
 import { newGame } from '../sim/state';
@@ -28,6 +29,31 @@ export const MIGRATIONS: Record<number, (raw: Json) => Json> = {
   },
 };
 
+// v2 -> v3: hardware tiers and upgrade levels became parts you buy and sell (Phase 5 pulled forward).
+// The old machine is sold into cash at 60% of its tier price, and the player starts with no computer.
+const OLD_TIER_PRICES: Record<string, number> = { 'old-pc': 0, 'mini-cluster': 85, 'rack-1u': 1800, 'gpu-server': 9000, 'rack-42u': 60000 };
+MIGRATIONS[2] = (raw) => {
+  const m = (raw.machine ?? {}) as Json;
+  const owned = (m.owned ?? {}) as Json;
+  const stats = (raw.stats ?? {}) as Json;
+  const tierPrice = typeof m.tierId === 'string' ? (OLD_TIER_PRICES[m.tierId] ?? 0) : 0;
+  const money = isNum(raw.money) ? raw.money : 0;
+  const level = isNum(owned.fastRestart) ? Math.min(RESTART_DELAYS.length - 1, Math.max(0, Math.floor(owned.fastRestart))) : 0;
+  return {
+    ...raw,
+    version: 3,
+    money: Math.max(START_MONEY, money + tierPrice * 0.6),
+    inventory: [],
+    nextIid: 1,
+    room: 'closet',
+    marketing: 0,
+    restart: level,
+    gen: 0,
+    machine: { build: { case: null, board: null, cpus: [], ram: [], nics: [], psu: null, cooler: null, fans: [] }, clock: isNum(m.clock) ? m.clock : 1, temp: AMBIENT, status: 'running', shutdownTimer: 0 },
+    stats: { shutdowns: isNum(stats.shutdowns) ? stats.shutdowns : 0, purchases: isNum(stats.purchases) ? stats.purchases : 0, sales: 0, rescues: 0 },
+  };
+};
+
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isObj = (x: unknown): x is Json => typeof x === 'object' && x !== null && !Array.isArray(x);
 
@@ -52,17 +78,20 @@ export function validate(raw: Json): { ok: true; state: GameState } | { ok: fals
   if ((raw.money as number) < 0) return bad('money');
   const m = raw.machine;
   if (!isObj(m)) return bad('machine');
-  if (typeof m.tierId !== 'string' || !TIERS.some((t) => t.id === m.tierId)) return bad('tier');
   if (!isNum(m.clock) || m.clock < 0.5 || m.clock > 1.5) return bad('clock');
   if (!isNum(m.temp) || m.temp < 0 || m.temp > 300) return bad('temperature');
   if (!isNum(m.shutdownTimer) || m.shutdownTimer < 0) return bad('shutdown timer');
   if (m.status !== 'running' && m.status !== 'throttled' && m.status !== 'shutdown') return bad('status');
-  if (!isObj(m.owned) || !isObj(m.unlocked)) return bad('upgrades');
-  for (const u of UPGRADES) {
-    const n = (m.owned as Json)[u.id];
-    if (!isNum(n) || !Number.isInteger(n) || n < 0) return bad(`upgrade ${u.id}`);
-  }
-  for (const s of ['memory', 'uplink', 'power']) if (typeof (m.unlocked as Json)[s] !== 'boolean') return bad(`slot ${s}`);
+  const goodPart = (p: unknown) => isObj(p) && isPartId(p.def) && Number.isInteger(p.iid) && isNum(p.paid) && p.paid >= 0 && isNum(p.at);
+  const bd = m.build;
+  if (!isObj(bd)) return bad('build');
+  for (const k of ['case', 'board', 'psu', 'cooler']) if (bd[k] !== null && !goodPart(bd[k])) return bad(`part ${k}`);
+  for (const k of ['cpus', 'ram', 'nics', 'fans']) if (!Array.isArray(bd[k]) || !(bd[k] as unknown[]).every(goodPart)) return bad(`parts ${k}`);
+  if (!Array.isArray(raw.inventory) || !(raw.inventory as unknown[]).every(goodPart)) return bad('inventory');
+  if (!isNum(raw.nextIid) || !Number.isInteger(raw.nextIid) || raw.nextIid < 1) return bad('part counter');
+  if (typeof raw.room !== 'string' || !ROOMS.some((r) => r.id === raw.room)) return bad('room');
+  for (const k of ['marketing', 'restart', 'gen']) if (!isNum(raw[k]) || !Number.isInteger(raw[k]) || (raw[k] as number) < 0) return bad(k);
+  if ((raw.restart as number) >= RESTART_DELAYS.length || (raw.marketing as number) > 40 || (raw.gen as number) > 4) return bad('business levels');
   if (!isNum(raw.calendar) || raw.calendar < 0) return bad('calendar');
   if (!isNum(raw.reputation) || raw.reputation < 0) return bad('reputation');
   if (!isObj(raw.jobs)) return bad('jobs');
@@ -80,7 +109,7 @@ export function validate(raw: Json): { ok: true; state: GameState } | { ok: fals
   if (ev.pending !== null && (!isObj(ev.pending) || !known(ev.pending.id) || !isNum(ev.pending.startsAt))) return bad('pending event');
   for (const h of ev.history as unknown[]) if (!isObj(h) || !known(h.id) || !isNum(h.at)) return bad('event history');
   if (!isObj(raw.stats)) return bad('stats');
-  for (const k of ['shutdowns', 'purchases', 'tierUps']) if (!isNum((raw.stats as Json)[k])) return bad(`stat ${k}`);
+  for (const k of ['shutdowns', 'purchases', 'sales', 'rescues']) if (!isNum((raw.stats as Json)[k])) return bad(`stat ${k}`);
   return { ok: true, state: raw as unknown as GameState };
 }
 

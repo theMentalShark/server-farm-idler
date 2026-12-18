@@ -1,66 +1,48 @@
-import { getUpgrade } from '../data/upgrades';
-import { nextTier, getTier, type TierDef } from '../data/tiers';
-import { isLocked, isMaxed, slotCost, tierLockReason, tierPrice, upgradeCost } from './apply';
+import { type PartDef } from '../data/parts';
+import { apply, canInstall, partLockReason, partPrice, swapTarget } from './apply';
+import { buildParts, resaleValue } from './build';
+import { getPart } from '../data/parts';
 import { steadyState } from './derive';
-import { newMachine } from './state';
-import type { GameState, Machine, SlotId, UpgradeId } from './types';
+import type { GameState, Machine, Part } from './types';
 
-export interface UpgradePreview {
-  id: UpgradeId;
-  name: string;
-  blurb: string;
-  owned: number;
-  max: number;
-  cost: number;
-  locked: boolean;
-  slot?: SlotId;
-  slotCost: number;
-  maxed: boolean;
-  /** Net income change per second once settled, at the current clock setting. */
-  incomeDelta: number;
-  affordable: boolean;
-}
-
-function settledNet(s: GameState, m: Machine = s.machine): number {
+export function settledNet(s: GameState, m: Machine = s.machine): number {
   const ss = steadyState(s, m, m.clock);
   return ss.shutdown ? -ss.bills.total : ss.net;
 }
 
-/** What the player sees before buying: cost, slot price and the settled income change. */
-export function previewUpgrade(s: GameState, id: UpgradeId): UpgradePreview {
-  const u = getUpgrade(id);
-  const tier = getTier(s.machine.tierId);
-  const locked = isLocked(s, id);
-  const maxed = isMaxed(s, id);
-  const hypo: Machine = {
-    ...s.machine,
-    owned: { ...s.machine.owned, [id]: s.machine.owned[id] + 1 },
-    unlocked: { ...s.machine.unlocked, ...(u.slot ? { [u.slot]: true } : {}) },
-  };
-  const cost = upgradeCost(s, id);
-  return {
-    id, name: u.name, blurb: u.blurb, owned: s.machine.owned[id], max: u.max(tier), cost, locked, slot: u.slot,
-    slotCost: u.slot ? slotCost(s, u.slot) : 0, maxed,
-    incomeDelta: maxed ? 0 : settledNet(s, hypo) - settledNet(s),
-    affordable: !maxed && !locked && s.money >= cost,
-  };
-}
-
-export interface TierPreview {
-  tier: TierDef;
+export interface PartPreview {
+  def: PartDef;
   price: number;
+  lock: string | null;
+  /** Why it cannot go in now (null if it can). Evaluated after any replacement. */
+  problem: string | null;
+  /** Installed parts of this kind the player may sell to make room (one for single-slot kinds). */
+  replaceOptions: Part[];
+  /** The part that would be replaced if nothing is chosen (single-slot kinds go to storage). */
+  displaced: Part | null;
+  /** Net income change per second once settled, if installed in the default way. */
+  incomeDelta: number;
   affordable: boolean;
-  /** Settled net income of the new tier's stock machine at the current clock. */
-  stockIncome: number;
-  lockedReason: string | null;
 }
 
-export function previewNextTier(s: GameState): TierPreview | null {
-  const t = nextTier(s.machine.tierId);
-  if (!t) return null;
-  const fresh = newMachine(t.id, s.machine.owned.fastRestart);
-  fresh.clock = s.machine.clock;
-  const price = tierPrice(s, t);
-  const lockedReason = tierLockReason(s, t);
-  return { tier: t, price, affordable: !lockedReason && s.money >= price, stockIncome: settledNet(s, fresh), lockedReason };
+const SINGLE = new Set(['case', 'board', 'psu', 'cooler']);
+
+/** What the shop shows for a part: whether it fits, what it would replace and what it changes. */
+export function previewPart(s: GameState, def: PartDef, replaceIid?: number): PartPreview {
+  const lock = partLockReason(s, def);
+  const price = partPrice(s, def);
+  const installed = buildParts(s.machine.build).filter((p) => getPart(p.def).kind === def.kind);
+  const direct = canInstall(s, def);
+  const displaced = swapTarget(s, def);
+  const replaceOptions = SINGLE.has(def.kind) ? installed : direct && installed.length > 0 ? installed : [];
+  const target = replaceIid ?? (direct && installed.length > 0 && !SINGLE.has(def.kind) ? installed[0].iid : undefined);
+  const rich = { ...s, money: 1e15 };
+  const after = apply(rich, { type: 'buy', def: def.id, replace: target });
+  const problem = after.ok ? null : (target === undefined ? direct : after.reason);
+  const gain = target !== undefined ? (() => { const f = installed.find((p) => p.iid === target); return f ? resaleValue(s, f) : 0; })() : 0;
+  return {
+    def, price, lock, problem, replaceOptions, displaced,
+    incomeDelta: after.ok ? settledNet(after.state) - settledNet(s) : 0,
+    affordable: !lock && s.money + gain >= price,
+  };
 }

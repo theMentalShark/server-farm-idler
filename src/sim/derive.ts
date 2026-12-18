@@ -1,38 +1,20 @@
 import {
-  AMBIENT, BW_PER_MBPS_MONTH, CLOCK_POWER_EXP, GB_PER_REQ_PER_SEC, HOURS_PER_SEC,
-  MARKETING_STEP, MB_PER_REQ, MIN_THROTTLE, POWER_BILL_SCALE, SECONDS_PER_MONTH, SHUTDOWN_TEMP, THROTTLE_TEMP,
+  AMBIENT, BASE_DEMAND, BW_PER_MBPS_MONTH, CLOCK_POWER_EXP, GB_PER_REQ_PER_SEC, HOURS_PER_SEC, MARKETING_STEP,
+  MB_PER_REQ, MIN_THROTTLE, POWER_BILL_SCALE, SECONDS_PER_MONTH, SHUTDOWN_TEMP, THROTTLE_TEMP,
 } from '../data/constants';
 import { JOBS, getJob } from '../data/jobs';
-import { getTier, type TierDef } from '../data/tiers';
+import { getRoom } from '../data/rooms';
 import { RESTART_DELAYS } from '../data/upgrades';
+import { GEN_SCALE_OF, machineStats, type MachineStats } from './build';
 import { activeEffects, jobUnlocked, yearOf, type Effects } from './effects';
 import type { Bills, Derived, GameState, JobResult, Machine, Stage } from './types';
 
-export interface MachineStats {
-  tier: TierDef;
-  cores: number;
-  memoryGB: number;
-  uplinkMbps: number;
-  psuW: number;
-  cooling: number;
-  restartDelay: number;
-  /** Total customer demand before the job mix, in req/s. */
-  demand: number;
-}
+export { machineStats };
+export type { MachineStats };
 
-export function machineStats(m: Machine): MachineStats {
-  const t = getTier(m.tierId);
-  const o = m.owned;
-  return {
-    tier: t,
-    cores: t.startCores + o.core,
-    memoryGB: t.startMemGB + o.memory * t.memModuleGB,
-    uplinkMbps: t.uplinkMbps[Math.min(o.uplink, t.uplinkMbps.length - 1)],
-    psuW: t.psuBaseW + o.psu * t.psuStepW,
-    cooling: (t.coolingBase + o.fan * t.fanCooling) * Math.pow(t.heatsinkBoost, o.heatsink),
-    restartDelay: RESTART_DELAYS[Math.min(o.fastRestart, RESTART_DELAYS.length - 1)],
-    demand: t.baseDemand * t.incomeScale * Math.pow(MARKETING_STEP, o.marketing),
-  };
+/** Customer demand before the job mix: it grows with the machine's generation and with marketing. */
+export function demandOf(state: GameState, s: MachineStats): number {
+  return BASE_DEMAND * GEN_SCALE_OF(s.gen) * Math.pow(MARKETING_STEP, state.marketing);
 }
 
 export function throttleFactor(temp: number): number {
@@ -42,15 +24,15 @@ export function throttleFactor(temp: number): number {
 }
 
 export function powerAt(s: MachineStats, clock: number): number {
-  return s.tier.idleW + s.cores * s.tier.coreW * Math.pow(clock, CLOCK_POWER_EXP);
+  return s.idleW + s.cpuW * Math.pow(clock, CLOCK_POWER_EXP);
 }
 
 /** Highest clock the power supply allows. */
 export function psuMaxClock(s: MachineStats): number {
-  const spare = s.psuW - s.tier.idleW;
+  const spare = s.psuW - s.idleW;
   if (spare <= 0) return 0;
-  if (s.cores === 0) return Infinity;
-  return Math.pow(spare / (s.cores * s.tier.coreW), 1 / CLOCK_POWER_EXP);
+  if (s.cpuW <= 0) return Infinity;
+  return Math.pow(spare / s.cpuW, 1 / CLOCK_POWER_EXP);
 }
 
 /** The jobs that get a share of the machine, with normalised shares. Falls back to web hosting. */
@@ -66,15 +48,16 @@ export function runningShares(state: GameState): { id: (typeof JOBS)[number]['id
 
 export function evalJobs(state: GameState, m: Machine, effClock: number, down: boolean, fx: Effects, neutral = false): JobResult[] {
   const s = machineStats(m);
-  const k = s.tier.incomeScale;
+  if (!s.ready) return [];
+  const base = demandOf(state, s);
   return runningShares(state).map(({ id, share }) => {
     const j = getJob(id);
     // Neutral (offline) time uses the average demand, not whatever phase the player left at.
     const spike = neutral ? 1 : 1 + j.spiky * Math.sin((2 * Math.PI * state.calendar) / 90);
-    const demand = s.demand * j.demandMul * fx.demandMul[id] * spike;
-    const networkCap = ((share * s.uplinkMbps * fx.uplinkMul) / (MB_PER_REQ * j.net)) * k;
-    const memoryCap = ((share * s.memoryGB) / (GB_PER_REQ_PER_SEC * j.mem)) * k;
-    const computeCap = (share * s.cores * s.tier.reqPerCoreSec * k * effClock) / j.cpu;
+    const demand = base * j.demandMul * fx.demandMul[id] * spike;
+    const networkCap = (share * s.uplinkMbps * fx.uplinkMul) / (MB_PER_REQ * j.net);
+    const memoryCap = (share * s.memoryGB) / (GB_PER_REQ_PER_SEC * j.mem);
+    const computeCap = (share * s.reqPerSec * effClock) / j.cpu;
     const throughput = down ? 0 : Math.min(demand, networkCap, memoryCap, computeCap);
     const price = state.market.billingPerReq * j.price * state.market.priceMul[id] * fx.priceMul[id];
     return { id, share, demand, networkCap, memoryCap, computeCap, throughput, price, income: throughput * price, repRate: throughput * j.repPerReq };
@@ -82,11 +65,13 @@ export function evalJobs(state: GameState, m: Machine, effClock: number, down: b
 }
 
 export function billsFor(state: GameState, s: MachineStats, powerW: number, fx: Effects): Bills {
-  const k = s.tier.incomeScale;
+  // No computer, no bills: the closet is free until something is running in it.
+  if (!s.ready) return { power: 0, space: 0, bandwidth: 0, staff: 0, total: 0 };
+  const k = GEN_SCALE_OF(s.gen);
   const power = (powerW / 1000) * state.market.powerPrice * fx.powerPriceMul * HOURS_PER_SEC * POWER_BILL_SCALE;
-  const space = s.tier.rentPerMonth / SECONDS_PER_MONTH;
-  const bandwidth = (s.uplinkMbps * BW_PER_MBPS_MONTH * k) / SECONDS_PER_MONTH;
-  const staff = s.tier.staffPerMonth / SECONDS_PER_MONTH;
+  const space = (getRoom(state.room).rent * k) / SECONDS_PER_MONTH;
+  const bandwidth = (s.uplinkMbps * BW_PER_MBPS_MONTH) / SECONDS_PER_MONTH;
+  const staff = (s.staffPerMonth * k) / SECONDS_PER_MONTH;
   return { power, space, bandwidth, staff, total: power + space + bandwidth + staff };
 }
 
@@ -146,6 +131,16 @@ export function derive(state: GameState, neutral = false): Derived {
   const s = machineStats(m);
   const fx = activeEffects(neutral ? { ...state, events: { ...state.events, active: null } } : state);
   const ambient = AMBIENT + fx.ambientDelta;
+  if (!s.ready) {
+    const none = { demand: 0, networkCap: 0, memoryCap: 0, computeCap: 0, throughput: 0, income: 0 };
+    const zero: Bills = { power: 0, space: 0, bandwidth: 0, staff: 0, total: 0 };
+    return {
+      ...none, bills: zero, net: 0, jobs: [], bottleneck: 'demand', utilisation: { demand: 0, network: 0, memory: 0, compute: 0 },
+      effClock: 0, powerDraw: 0, psuW: 0, cooling: 0, ambient, equilibriumTemp: ambient, heatFactor: 1, limiter: 'none', cores: 0,
+      missing: s.missing, memoryGB: 0, uplinkMbps: 0, restartDelay: RESTART_DELAYS[Math.min(state.restart, RESTART_DELAYS.length - 1)],
+      repRate: 0, year: yearOf(state), reason: s.missing ?? 'Needs parts.',
+    };
+  }
   const down = m.status === 'shutdown';
   const heatFactor = throttleFactor(m.temp);
   const pMax = psuMaxClock(s);
@@ -180,8 +175,8 @@ export function derive(state: GameState, neutral = false): Derived {
   return {
     demand, networkCap: sum((j) => j.networkCap), memoryCap: sum((j) => j.memoryCap), computeCap: sum((j) => j.computeCap),
     throughput, income, bills, net: income - bills.total, jobs, bottleneck, utilisation, effClock, powerDraw, psuW: s.psuW,
-    cooling: s.cooling, ambient, equilibriumTemp: ambient + powerDraw / s.cooling, heatFactor, limiter, cores: s.cores,
-    memoryGB: s.memoryGB, uplinkMbps: s.uplinkMbps, restartDelay: s.restartDelay, repRate: sum((j) => j.repRate),
+    cooling: s.cooling, ambient, equilibriumTemp: ambient + powerDraw / s.cooling, heatFactor, limiter, cores: s.cores, missing: null,
+    memoryGB: s.memoryGB, uplinkMbps: s.uplinkMbps, restartDelay: RESTART_DELAYS[Math.min(state.restart, RESTART_DELAYS.length - 1)], repRate: sum((j) => j.repRate),
     year: yearOf(state), reason,
   };
 }
@@ -206,6 +201,9 @@ export function steadyState(state: GameState, m: Machine, clock: number): Steady
   const s = machineStats(m);
   const fx = activeEffects(state);
   const ambient = AMBIENT + fx.ambientDelta;
+  if (!s.ready) {
+    return { temp: ambient, power: 0, effClock: 0, throughput: 0, income: 0, net: 0, bills: billsFor(state, s, 0, fx), jobCaps: [], shutdown: false, limiter: 'none' };
+  }
   const pMax = psuMaxClock(s);
   const evalAt = (T: number) => {
     const eff = Math.min(clock * throttleFactor(T), pMax);

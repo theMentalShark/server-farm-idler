@@ -63,3 +63,13 @@ table.fin td.r { text-align: right; }
 table.fin tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
 ul.hist { padding-left: 18px; margin: 4px 0; }
 .dim { color: var(--dim); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.chip { min-height: 44px; padding: 0 10px; border-radius: 22px; border: 1px solid var(--line); background: #111a24; color: var(--dim); font: inherit; font-size: 13px; }
+.chip.on { color: var(--text); border-color: var(--data); background: #16283a; }
+.card.part { align-items: flex-start; gap: 10px; }
+.card .col { display: flex; flex-direction: column; gap: 6px; align-items: stretch; min-width: 108px; }
+.card.empty { opacity: 0.6; }
+.empty-state { padding: 18px 4px; }
+.empty-state .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+nav.tabs button { font-size: 11.5px; }

@@ -124,6 +124,7 @@ function installDebug(): void {
     get state() { return game.value; },
     advance(sec: number) { game.value = advance(game.value, sec, rng, 0.1); },
     setMoney(n: number) { game.value = { ...game.value, money: n }; },
+    act(a: Action) { const r = apply(game.value, a); if (r.ok) game.value = r.state; return r.ok ? null : r.reason; },
     persist,
     /** Save as if the app was closed `sec` seconds ago, then stop saving. */
     async backdateSave(sec: number) {

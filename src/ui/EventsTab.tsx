@@ -1,7 +1,7 @@
 import { ERAS, eraAt } from '../data/eras';
 import { getEvent } from '../data/events';
 import { JOBS } from '../data/jobs';
-import { TIERS } from '../data/tiers';
+import { GEN_YEARS, SOCKET_NAMES } from '../data/parts';
 import { dateLabel, yearOf } from '../sim';
 import { fmtDuration } from '../util/format';
 import { game } from './store';
@@ -48,10 +48,10 @@ export function EventsTab() {
       <h2>Hardware by era</h2>
       <table class="fin">
         <tbody>
-          {TIERS.map((t) => (
-            <tr key={t.id}>
-              <td>{t.name}</td>
-              <td class="num r">{yearOf(g) >= t.unlockYear ? 'available' : `from ${t.unlockYear}`}</td>
+          {GEN_YEARS.map((y, i) => (
+            <tr key={y}>
+              <td>Generation {i + 1} ({SOCKET_NAMES[i]})</td>
+              <td class="num r">{yearOf(g) >= y ? 'available' : `from ${y}`}</td>
             </tr>
           ))}
         </tbody>

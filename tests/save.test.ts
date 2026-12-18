@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { advance, apply, derive, newGame } from '../src/sim';
+import { STOCK, withParts } from './helpers';
 import { catchUp } from '../src/save/offline';
 import { deserialize, exportString, importString, serialize, validate } from '../src/save/save';
 import { createRng } from '../src/util/rng';
 
 function played() {
-  let s = { ...newGame(9), money: 500 };
-  s = apply(s, { type: 'unlockSlot', slot: 'uplink' }).state;
-  s = apply(s, { type: 'buyUpgrade', id: 'uplink' }).state;
+  let s = { ...withParts(STOCK, { calendar: 0, money: 500, seed: 9, rngState: 9 }) };
+  s = apply(s, { type: 'buy', def: 'nic-a-g0' }).state;
+  s = apply(s, { type: 'sell', iid: s.machine.build.fans[0].iid }).state;
   s = apply(s, { type: 'setClock', clock: 1.1 }).state;
   return advance(s, 300, createRng(9));
 }
@@ -41,7 +42,9 @@ describe('import rejects bad input without touching anything', () => {
     const s = played();
     expect(validate({ ...s, money: Number.NaN } as never).ok).toBe(false);
     expect(validate({ ...s, money: -5 } as never).ok).toBe(false);
-    expect(validate({ ...s, machine: { ...s.machine, tierId: 'nope' } } as never).ok).toBe(false);
+    expect(validate({ ...s, machine: { ...s.machine, build: { ...s.machine.build, case: { iid: 1, def: 'nope', paid: 1, at: 0 } } } } as never).ok).toBe(false);
+    expect(validate({ ...s, room: 'nowhere' } as never).ok).toBe(false);
+    expect(validate({ ...s, inventory: [{ iid: 1, def: 'case-atx', paid: -5, at: 0 }] } as never).ok).toBe(false);
     expect(validate({ ...s, machine: { ...s.machine, clock: 99 } } as never).ok).toBe(false);
     expect(validate({ ...s, events: { ...s.events, active: { id: 'nope', endsAt: 5 } } } as never).ok).toBe(false);
     expect(validate({ ...s, events: { ...s.events, pending: { id: 'outage', startsAt: 'soon' } } } as never).ok).toBe(false);
@@ -78,11 +81,11 @@ describe('offline catch-up', () => {
   it('does nothing for a brand new game', () => {
     const r = catchUp(newGame(1), 5_000_000);
     expect(r.summary.counted).toBe(0);
-    expect(derive(r.state).income).toBeGreaterThan(0);
+    expect(derive(r.state).income).toBe(0);
   });
 
   it('reports shutdowns that happened while away', () => {
-    let s = { ...newGame(1), lastSavedAt: 1 };
+    let s = { ...withParts(STOCK), lastSavedAt: 1 };
     s = apply(s, { type: 'setClock', clock: 1.5 }).state;
     const r = catchUp(s, 1 + 1800 * 1000);
     expect(r.summary.shutdowns).toBeGreaterThan(0);

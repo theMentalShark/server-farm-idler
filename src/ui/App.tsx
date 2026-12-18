@@ -1,20 +1,23 @@
 import { useState } from 'preact/hooks';
 import { fmtDuration, fmtMoney } from '../util/format';
 import { getEvent } from '../data/events';
+import { getRoom } from '../data/rooms';
 import { dateLabel } from '../sim';
 import { DataTab } from './DataTab';
 import { EventsTab } from './EventsTab';
 import { FinanceTab } from './FinanceTab';
 import { JobsTab } from './JobsTab';
 import { MachineTab } from './MachineTab';
-import { UpgradesTab } from './UpgradesTab';
+import { BuildTab } from './BuildTab';
+import { ShopTab } from './ShopTab';
 import { away, derived, game, ready, toast } from './store';
 
-type Tab = 'machine' | 'jobs' | 'upgrades' | 'finance' | 'events' | 'data';
+export type Tab = 'machine' | 'jobs' | 'build' | 'shop' | 'finance' | 'events' | 'data';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'machine', label: 'Machine' },
   { id: 'jobs', label: 'Jobs' },
-  { id: 'upgrades', label: 'Upgrades' },
+  { id: 'build', label: 'Build' },
+  { id: 'shop', label: 'Shop' },
   { id: 'finance', label: 'Finance' },
   { id: 'events', label: 'Events' },
   { id: 'data', label: 'Data' },
@@ -46,10 +49,10 @@ export function App() {
       <header class="top">
         <div>
           <span class="money num" data-testid="money">{fmtMoney(g.money)}</span>
-          <small data-testid="date">{dateLabel(g)} · {g.machine.tierId.replace(/-/g, ' ')}</small>
+          <small data-testid="date">{dateLabel(g)} · {getRoom(g.room).name.toLowerCase()}</small>
         </div>
         <div class="rate num" data-testid="income" style={d.net < 0 ? 'color:var(--danger)' : ''}>
-          {d.net < 0 ? '-' : ''}{fmtMoney(Math.abs(d.net))}/s<small>{d.bottleneck === 'heat' ? 'down' : `limit: ${d.bottleneck}`}</small>
+          {d.net < 0 ? '-' : ''}{fmtMoney(Math.abs(d.net))}/s<small>{d.missing ? 'no computer' : d.bottleneck === 'heat' ? 'down' : `limit: ${d.bottleneck}`}</small>
         </div>
       </header>
       {(g.events.active || g.events.pending) && (
@@ -58,9 +61,10 @@ export function App() {
         </div>
       )}
       <main>
-        {tab === 'machine' && <MachineTab />}
+        {tab === 'machine' && <MachineTab go={setTab} />}
         {tab === 'jobs' && <JobsTab />}
-        {tab === 'upgrades' && <UpgradesTab />}
+        {tab === 'build' && <BuildTab />}
+        {tab === 'shop' && <ShopTab />}
         {tab === 'finance' && <FinanceTab />}
         {tab === 'events' && <EventsTab />}
         {tab === 'data' && <DataTab />}

@@ -1,45 +1,81 @@
-import { getTier, nextTier, type TierDef } from '../data/tiers';
+import { UPGRADES, getUpgrade } from '../data/upgrades';
+import { PARTS, getPart, type PartDef } from '../data/parts';
+import { ROOMS, getRoom } from '../data/rooms';
 import { getJob } from '../data/jobs';
-import { getUpgrade, UPGRADES } from '../data/upgrades';
 import { activeEffects, jobLockReason, yearOf } from './effects';
-import { newMachine, clampClock } from './state';
-import type { Action, GameState, Result, SlotId, UpgradeId } from './types';
+import { GEN_SCALE_OF, STARTER_COST, STARTER_IDS, buildParts, installReason, place, reconcile, replacedBy, resaleValue, take } from './build';
+import { clampClock } from './state';
+import type { Action, GameState, Part, Result, UpgradeId } from './types';
+
+export const hardwareCostMul = (state: GameState) => activeEffects(state).costMul;
+
+/** What a part costs right now (chip shortages and the like apply). */
+export function partPrice(state: GameState, def: PartDef): number {
+  return def.price * hardwareCostMul(state);
+}
+
+export function partLockReason(state: GameState, def: PartDef): string | null {
+  return yearOf(state) < def.year ? `Available from ${def.year}.` : null;
+}
+
+export function upgradeLevel(state: GameState, id: UpgradeId): number {
+  return id === 'marketing' ? state.marketing : state.restart;
+}
 
 export function upgradeCost(state: GameState, id: UpgradeId): number {
-  const t = getTier(state.machine.tierId);
   const u = getUpgrade(id);
-  const mul = u.hardware ? activeEffects(state).costMul : 1;
-  return u.baseCost * t.costScale * Math.pow(u.growth, state.machine.owned[id]) * mul;
-}
-
-export function slotCost(state: GameState, slot: SlotId): number {
-  const t = getTier(state.machine.tierId);
-  return t.slotCosts[slot] * t.costScale * activeEffects(state).costMul;
-}
-
-export function tierPrice(state: GameState, t: TierDef): number {
-  return t.price * activeEffects(state).costMul;
-}
-
-export function tierLockReason(state: GameState, t: TierDef): string | null {
-  return yearOf(state) < t.unlockYear ? `Available from ${t.unlockYear}.` : null;
-}
-
-export function upgradeMax(state: GameState, id: UpgradeId): number {
-  return getUpgrade(id).max(getTier(state.machine.tierId));
+  return u.baseCost * GEN_SCALE_OF(state.gen) * Math.pow(u.growth, upgradeLevel(state, id));
 }
 
 export function isMaxed(state: GameState, id: UpgradeId): boolean {
-  return state.machine.owned[id] >= upgradeMax(state, id);
+  return upgradeLevel(state, id) >= getUpgrade(id).max;
 }
 
-export function isLocked(state: GameState, id: UpgradeId): boolean {
-  const slot = getUpgrade(id).slot;
-  return slot !== undefined && !state.machine.unlocked[slot];
+export function findPart(state: GameState, iid: number): { part: Part; installed: boolean } | null {
+  const inst = buildParts(state.machine.build).find((p) => p.iid === iid);
+  if (inst) return { part: inst, installed: true };
+  const inv = state.inventory.find((p) => p.iid === iid);
+  return inv ? { part: inv, installed: false } : null;
+}
+
+export const roomCapacity = (state: GameState) => getRoom(state.room).capacity;
+
+/** Every part the player owns, installed or not. */
+export const ownedParts = (state: GameState): Part[] => [...buildParts(state.machine.build), ...state.inventory];
+
+/** Whether this part could be installed right now, and why not. */
+export function canInstall(state: GameState, def: PartDef): string | null {
+  return installReason(state.machine.build, def, roomCapacity(state));
 }
 
 function fail(state: GameState, reason: string): Result<GameState> {
   return { ok: false, reason, state };
+}
+
+/** Removes a part from wherever it is. Parts that no longer fit go to storage. */
+function detach(state: GameState, iid: number): GameState {
+  const m = state.machine;
+  const built = reconcile(take(m.build, iid), roomCapacity(state));
+  return {
+    ...state,
+    inventory: [...state.inventory.filter((p) => p.iid !== iid), ...built.evicted],
+    machine: { ...m, build: built.build },
+  };
+}
+
+/** Installs a part into the build. The caller has already checked installReason. */
+function installPart(state: GameState, part: Part): GameState {
+  const def = getPart(part.def);
+  const placed = place(state.machine.build, part);
+  const built = reconcile(placed.build, roomCapacity(state));
+  let next: GameState = {
+    ...state,
+    inventory: [...state.inventory.filter((p) => p.iid !== part.iid), ...(placed.displaced ? [placed.displaced] : []), ...built.evicted],
+    machine: { ...state.machine, build: built.build },
+  };
+  // A new generation means a new kind of customer: marketing starts over.
+  if (def.kind === 'board' && def.gen !== state.gen) next = { ...next, gen: def.gen, marketing: 0 };
+  return next;
 }
 
 /** The only way the player changes the game. Illegal actions leave state unchanged. */
@@ -55,54 +91,84 @@ export function apply(state: GameState, action: Action): Result<GameState> {
       if (lock) return fail(state, lock);
       return { ok: true, state: { ...state, jobs: { ...state.jobs, [action.job]: Math.min(1, Math.max(0, action.weight)) } } };
     }
-    case 'unlockSlot': {
-      if (m.unlocked[action.slot]) return fail(state, 'Already unlocked.');
-      const cost = slotCost(state, action.slot);
-      if (state.money < cost) return fail(state, 'Not enough money.');
-      return {
-        ok: true,
-        state: {
-          ...state,
-          money: state.money - cost,
-          machine: { ...m, unlocked: { ...m.unlocked, [action.slot]: true } },
-          stats: { ...state.stats, purchases: state.stats.purchases + 1 },
-        },
-      };
+    case 'rentRoom': {
+      const room = ROOMS.find((r) => r.id === action.room);
+      if (!room) return fail(state, 'Unknown room.');
+      if (room.id === state.room) return fail(state, 'You are already renting that.');
+      if (yearOf(state) < room.year) return fail(state, `Available from ${room.year}.`);
+      const c = m.build.case ? getPart(m.build.case.def) : null;
+      if (c && c.size! > room.capacity) return fail(state, `Your ${c.name} needs ${c.size} units and the ${room.name.toLowerCase()} holds ${room.capacity}.`);
+      return { ok: true, state: reconcileState({ ...state, room: room.id }) };
     }
     case 'buyUpgrade': {
       if (!UPGRADES.some((u) => u.id === action.id)) return fail(state, 'Unknown upgrade.');
-      if (isLocked(state, action.id)) return fail(state, 'Unlock its slot first.');
       if (isMaxed(state, action.id)) return fail(state, 'Fully upgraded.');
       const cost = upgradeCost(state, action.id);
       if (state.money < cost) return fail(state, 'Not enough money.');
-      return {
-        ok: true,
-        state: {
-          ...state,
-          money: state.money - cost,
-          machine: { ...m, owned: { ...m.owned, [action.id]: m.owned[action.id] + 1 } },
-          stats: { ...state.stats, purchases: state.stats.purchases + 1 },
-        },
-      };
+      const next = { ...state, money: state.money - cost, stats: { ...state.stats, purchases: state.stats.purchases + 1 } };
+      return { ok: true, state: action.id === 'marketing' ? { ...next, marketing: state.marketing + 1 } : { ...next, restart: state.restart + 1 } };
     }
-    case 'buyTier': {
-      const next = nextTier(m.tierId);
-      if (!next) return fail(state, 'No higher tier available yet.');
-      const lock = tierLockReason(state, next);
+    case 'install': {
+      const f = state.inventory.find((p) => p.iid === action.iid);
+      if (!f) return fail(state, 'That part is not in storage.');
+      const why = canInstall(state, getPart(f.def));
+      if (why) return fail(state, why);
+      return { ok: true, state: installPart(state, f) };
+    }
+    case 'uninstall': {
+      const f = findPart(state, action.iid);
+      if (!f || !f.installed) return fail(state, 'That part is not installed.');
+      return { ok: true, state: detach(state, action.iid) };
+    }
+    case 'sell': {
+      const f = findPart(state, action.iid);
+      if (!f) return fail(state, 'You do not own that part.');
+      const gain = resaleValue(state, f.part);
+      return { ok: true, state: { ...detach(state, action.iid), money: state.money + gain, stats: { ...state.stats, sales: state.stats.sales + 1 } } };
+    }
+    case 'buy': {
+      const def = PARTS.find((p) => p.id === action.def);
+      if (!def) return fail(state, 'Unknown part.');
+      const lock = partLockReason(state, def);
       if (lock) return fail(state, lock);
-      const price = tierPrice(state, next);
-      if (state.money < price) return fail(state, 'Not enough money.');
-      const fresh = newMachine(next.id, m.owned.fastRestart);
-      fresh.clock = m.clock;
-      return {
-        ok: true,
-        state: {
-          ...state,
-          money: state.money - price,
-          machine: fresh,
-          stats: { ...state.stats, purchases: state.stats.purchases + 1, tierUps: state.stats.tierUps + 1 },
-        },
-      };
+      let s = state;
+      let gain = 0;
+      if (action.replace !== undefined) {
+        const old = findPart(state, action.replace);
+        if (!old) return fail(state, 'The part to replace is not yours.');
+        gain = resaleValue(state, old.part);
+        s = { ...detach(state, action.replace), stats: { ...state.stats, sales: state.stats.sales + 1 } };
+      }
+      const why = canInstall(s, def);
+      if (why) return fail(state, why);
+      const price = partPrice(state, def);
+      if (state.money + gain < price) return fail(state, 'Not enough money.');
+      const part: Part = { iid: s.nextIid, def: def.id, paid: price, at: s.calendar };
+      s = { ...s, money: s.money + gain - price, nextIid: s.nextIid + 1, stats: { ...s.stats, purchases: s.stats.purchases + 1 } };
+      return { ok: true, state: installPart(s, part) };
     }
   }
+}
+
+function reconcileState(state: GameState): GameState {
+  const built = reconcile(state.machine.build, roomCapacity(state));
+  return { ...state, inventory: [...state.inventory, ...built.evicted], machine: { ...state.machine, build: built.build } };
+}
+
+/** What the replaced part (if any) would sell for, so the UI can show the net cost of a swap. */
+export function swapTarget(state: GameState, def: PartDef): Part | null {
+  return replacedBy(state.machine.build, def);
+}
+
+/**
+ * Safety net against a dead end: if there is no working computer and everything the player owns,
+ * sold, could not pay for the cheapest one, a salvaged starter set arrives free (worth nothing at resale).
+ */
+export function rescue(state: GameState): GameState {
+  const total = state.money + ownedParts(state).reduce((a, p) => a + resaleValue(state, p), 0);
+  if (total >= STARTER_COST) return state;
+  const parts: Part[] = STARTER_IDS.map((id, i) => ({ iid: state.nextIid + i, def: id, paid: 0, at: state.calendar }));
+  let s: GameState = { ...state, nextIid: state.nextIid + parts.length, room: 'closet', inventory: [], machine: { ...state.machine, build: { case: null, board: null, cpus: [], ram: [], nics: [], psu: null, cooler: null, fans: [] } } };
+  for (const p of parts) s = installPart(s, p);
+  return { ...s, gen: 0, marketing: 0, stats: { ...s.stats, rescues: s.stats.rescues + 1 } };
 }

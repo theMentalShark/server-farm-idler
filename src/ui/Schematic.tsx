@@ -1,4 +1,3 @@
-import { getTier } from '../data/tiers';
 import { fmt, fmtMoney } from '../util/format';
 import { derived, game } from './store';
 import type { Stage } from '../sim';
@@ -24,16 +23,15 @@ export function Schematic() {
   const g = game.value;
   const d = derived.value;
   const m = g.machine;
-  const tier = getTier(m.tierId);
   const hot = d.bottleneck;
   const flowing = d.throughput > 0;
   const tempX = 20 + Math.max(0, Math.min(1, (m.temp - 20) / 80)) * 320;
-  const slots = Array.from({ length: tier.maxCores }, (_, i) => i);
-  const fanCount = Math.min(m.owned.fan, 8);
+  const slots = Array.from({ length: 8 }, (_, i) => i);
+  const fanCount = Math.min(m.build.fans.length, 8);
   const heatColor = m.temp >= 90 ? 'var(--danger)' : m.temp >= 80 ? 'var(--heat)' : 'var(--data)';
   return (
     <svg class="schematic" viewBox="0 0 360 560" role="img" aria-label="Server schematic">
-      <Box stage="demand" y={8} h={44} title="DEMAND" value={`${fmt(d.demand)} req/s`} sub={`${pct(d.utilisation.demand)} served · marketing ${m.owned.marketing}`} hot={hot === 'demand'} />
+      <Box stage="demand" y={8} h={44} title="DEMAND" value={`${fmt(d.demand)} req/s`} sub={`${pct(d.utilisation.demand)} served · marketing ${g.marketing}`} hot={hot === 'demand'} />
       <Link y={52} on={flowing} />
       <Box stage="network" y={62} h={44} title="UPLINK" value={`${fmt(d.uplinkMbps)} Mbps`} sub={`${pct(d.utilisation.network)} used · serves ${fmt(d.networkCap)} req/s`} hot={hot === 'network'} />
       <Link y={106} on={flowing} />
@@ -41,7 +39,7 @@ export function Schematic() {
       <Link y={160} on={flowing} />
       <g class={`stage${hot === 'compute' ? ' hot' : ''}`} data-stage="compute" data-hot={hot === 'compute' ? '1' : '0'}>
         <rect class="box" x="16" y="170" width="328" height="118" rx="8" />
-        <text x="28" y="188" font-size="11" class="dim">CPU CORES · clock {(d.effClock * 100).toFixed(0)}%</text>
+        <text x="28" y="188" font-size="11" class="dim">CPU · {d.cores} cores · clock {(d.effClock * 100).toFixed(0)}%</text>
         <text x="332" y="188" font-size="11" class="dim" text-anchor="end">{pct(d.utilisation.compute)} used · serves {fmt(d.computeCap)} req/s</text>
         {slots.map((i) => {
           const x = 28 + (i % 4) * 78;

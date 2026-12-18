@@ -4,7 +4,8 @@
  */
 import { DT } from '../src/data/constants';
 import { JOBS } from '../src/data/jobs';
-import { TIERS } from '../src/data/tiers';
+import { GEN_YEARS } from '../src/data/parts';
+const GENS = GEN_YEARS.map((y, i) => ({ name: `Generation ${i + 1} (${y})` }));
 import { derive, newGame, step, greedyDecision, execute, dateLabel } from '../src/sim';
 import type { GameState, Stage } from '../src/sim';
 import { createRng } from '../src/util/rng';
@@ -35,8 +36,8 @@ function runSeed(seed: number, verbose: boolean): string[] {
   const samples: { t: number; net: number }[] = [];
   const share: Record<string, number> = { demand: 0, network: 0, memory: 0, compute: 0, heat: 0 };
   const jobTime: Record<string, number> = {};
-  const powerShare: { inc: number; pow: number }[] = TIERS.map(() => ({ inc: 0, pow: 0 }));
-  const tierAt: number[] = [0];
+  const powerShare: { inc: number; pow: number }[] = GENS.map(() => ({ inc: 0, pow: 0 }));
+  const tierAt: number[] = [];
   const eventsSeen = new Set<string>();
   let lastDecision = -DECIDE_EVERY;
   let brokeFor = 0;
@@ -50,18 +51,18 @@ function runSeed(seed: number, verbose: boolean): string[] {
       lastDecision = s.gameTime;
       const dec = greedyDecision(s, Math.max(d.net, d.income * 0.5, 1e-6));
       const before = s.stats.purchases;
-      const moneyBefore = s.money;
       s = execute(s, dec);
       if (s.stats.purchases > before && dec.buy) {
         const nd = derive(s);
-        purchases.push({ t: s.gameTime, label: dec.buy.label, cost: moneyBefore - s.money, net: nd.net, bottleneck: nd.bottleneck });
-        if (dec.buy.action.type === 'buyTier') tierAt.push(s.gameTime);
+        purchases.push({ t: s.gameTime, label: dec.buy.label, cost: dec.buy.cost, net: nd.net, bottleneck: nd.bottleneck });
+        if (!nd.missing && tierAt.length === s.gen) tierAt.push(s.gameTime);
+        while (!nd.missing && tierAt.length <= s.gen) tierAt.push(s.gameTime);
       }
     }
     if (Math.floor(s.gameTime * 10) % 100 === 0) samples.push({ t: s.gameTime, net: d.net });
     share[d.bottleneck] += DT;
     for (const j of d.jobs) jobTime[j.id] = (jobTime[j.id] ?? 0) + DT * j.share;
-    const ti = tierAt.length - 1;
+    const ti = s.gen;
     if (d.income > 0) {
       powerShare[ti].inc += d.income * DT;
       powerShare[ti].pow += d.bills.power * DT;
@@ -86,7 +87,7 @@ function runSeed(seed: number, verbose: boolean): string[] {
     if (med < 15 || med > 60) failures.push(`median early gap ${med.toFixed(1)} s is outside 15 to 60 s`);
   }
   // Once the last tier has been developed for 20 minutes the content is used up (later phases add more), so stop counting.
-  const contentEnd = (tierAt.length === TIERS.length ? tierAt[tierAt.length - 1] : total) + 1200;
+  const contentEnd = (tierAt.length === GENS.length ? tierAt[tierAt.length - 1] : total) + 1200;
   const longLate = purchases.filter((_p, i) => times[i] > 900 && times[i] <= contentEnd && gaps[i] > 600);
   if (longLate.length > 0) failures.push(`gaps over 10 minutes after minute 15: ` + longLate.map((p) => `${gaps[purchases.indexOf(p)].toFixed(0)} s before ${p.label} at ${fmtDuration(p.t)}`).join('; '));
   // Compare 150 s averages (longer than any event but the longest), so a brief outage does not look like growth.
@@ -107,10 +108,11 @@ function runSeed(seed: number, verbose: boolean): string[] {
     if (frac > 0.7) failures.push(`${st} is the bottleneck ${(frac * 100).toFixed(0)}% of the run (limit 70%)`);
     if (frac === 0) failures.push(`${st} was never the bottleneck`);
   }
-  if (tierAt.length !== TIERS.length) failures.push(`tier ${TIERS.length} not reached (got tier ${tierAt.length})`);
-  else if (tierAt[tierAt.length - 1] < 1800) failures.push(`tier ${TIERS.length} reached in ${fmtDuration(tierAt[tierAt.length - 1])}, under 30 minutes`);
+  if (tierAt.length !== GENS.length) failures.push(`generation ${GENS.length} not reached (got generation ${tierAt.length})`);
+  else if (tierAt[tierAt.length - 1] < 1800) failures.push(`generation ${GENS.length} reached in ${fmtDuration(tierAt[tierAt.length - 1])}, under 30 minutes`);
+  if (purchases.length === 0 || purchases[0].t > 10) failures.push(`the first computer was not built within 10 s (${purchases[0] ? fmtDuration(purchases[0].t) : 'never'})`);
   powerShare.forEach((p, i) => {
-    if (p.inc > 0 && p.pow / p.inc > 0.4) failures.push(`power is ${((p.pow / p.inc) * 100).toFixed(0)}% of income in tier ${i + 1} (limit 40%)`);
+    if (p.inc > 0 && p.pow / p.inc > 0.4) failures.push(`power is ${((p.pow / p.inc) * 100).toFixed(0)}% of income in generation ${i + 1} (limit 40%)`);
   });
   if (worstBroke > 120) failures.push(`broke for ${worstBroke.toFixed(0)} s with negative net income`);
   const usedJobs = Object.entries(jobTime).filter(([, t]) => t > total * 0.03).map(([k]) => k);
@@ -121,7 +123,7 @@ function runSeed(seed: number, verbose: boolean): string[] {
     console.log(`seed ${seed}, ${hours} h, strategy ${strategy}`);
     console.log('time      cost      net/s     bottleneck  purchase');
     purchases.forEach((p, i) => {
-      if (showAll || i < 12 || /Tier/.test(p.label) || i % 25 === 0)
+      if (showAll || i < 12 || /Platform|First/.test(p.label) || i % 25 === 0)
         console.log(`${fmtDuration(p.t).padEnd(9)} ${('$' + fmt(p.cost)).padEnd(9)} ${('$' + fmt(p.net)).padEnd(9)} ${p.bottleneck.padEnd(11)} ${p.label}`);
     });
   }
@@ -129,7 +131,7 @@ function runSeed(seed: number, verbose: boolean): string[] {
   console.log(
     `seed ${seed}: purchases ${purchases.length}, shutdowns ${s.stats.shutdowns}, final net $${fmt(derive(s).net)}/s, earned $${fmt(s.totalEarned)}, date ${dateLabel(s)}, reputation ${fmt(s.reputation)}`,
   );
-  console.log('  tiers: ' + tierAt.map((t, i) => `${TIERS[i].name} ${fmtDuration(t)}`).join(', '));
+  console.log('  generations: ' + tierAt.map((t, i) => `${GENS[i].name} ${fmtDuration(t)}`).join(', '));
   console.log('  bottleneck: ' + Object.entries(share).map(([k, v]) => `${k} ${((v / total) * 100).toFixed(0)}%`).join(', ') + ` | losing money ${((lossTime / total) * 100).toFixed(0)}% of the time`);
   console.log('  jobs: ' + JOBS.map((j) => `${j.id} ${(((jobTime[j.id] ?? 0) / total) * 100).toFixed(0)}%`).join(', ') + ` | events: ${[...eventsSeen].join(', ')}`);
   console.log(`  gaps: median ${sortedGaps[Math.floor(sortedGaps.length / 2)]?.toFixed(0)} s, max ${Math.max(...gaps).toFixed(0)} s`);

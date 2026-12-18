@@ -11,12 +11,13 @@ export const CLOCK_MAX = 1.5;
 export const CLOCK_POWER_EXP = 2.5;
 export const MB_PER_REQ = 0.5;
 export const GB_PER_REQ_PER_SEC = 0.02;
-export const BASE_BILLING_PER_REQ = 0.01;
+export const BASE_BILLING_PER_REQ = 0.1;
+export const BASE_DEMAND = 30; // req/s at generation 0 with no marketing
 export const MARKETING_STEP = 1.25; // demand multiplier per marketing level
-export const START_MONEY = 30;
+export const START_MONEY = 900;
 export const OFFLINE_CAP_SEC = 8 * 3600;
 export const OFFLINE_CHUNK = 1;
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 // Phase 2: calendar, bills, market
 export const START_YEAR = 2000;
@@ -24,9 +25,15 @@ export const SECONDS_PER_YEAR = 540; // 9 real minutes per game year, online onl
 export const SECONDS_PER_MONTH = SECONDS_PER_YEAR / 12;
 export const HOURS_PER_SEC = 8760 / SECONDS_PER_YEAR;
 export const BASE_POWER_PRICE = 0.11; // $/kWh, drifts between 0.08 and 0.15
-export const POWER_BILL_SCALE = 0.35; // makes power about 15 to 20% of income
-export const BW_PER_MBPS_MONTH = 0.05; // x tier income scale
+export const POWER_BILL_SCALE = 3.5; // makes power about 15 to 20% of income
+export const BW_PER_MBPS_MONTH = 0.5;
 export const DRIFT_INTERVAL = 10; // seconds between market drift steps
 export const EVENT_WARNING = 20;
 export const EVENT_GAP_MIN = 90;
 export const EVENT_GAP_MAX = 240;
+
+// Parts market
+export const RESALE_START = 0.7; // fraction of the price paid, straight after buying
+export const RESALE_DECAY = 0.08; // lost per game year of age
+export const RESALE_FLOOR = 0.25;
+export const MIN_CLOCK_FOR_BOOT = 0.5;
