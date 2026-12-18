@@ -1,0 +1,19 @@
+/** Global tuning constants. Balance lives in data files, never in UI code. */
+export const DT = 0.1; // sim step in seconds
+export const AMBIENT = 25;
+export const THROTTLE_TEMP = 80;
+export const SHUTDOWN_TEMP = 90;
+export const RESTART_TEMP = 60;
+export const MIN_THROTTLE = 0.85; // heat throttle never cuts the clock below 85%
+export const TAU = 20; // thermal time constant, seconds
+export const CLOCK_MIN = 0.5;
+export const CLOCK_MAX = 1.5;
+export const CLOCK_POWER_EXP = 2.5;
+export const MB_PER_REQ = 0.5;
+export const GB_PER_REQ_PER_SEC = 0.02;
+export const BASE_BILLING_PER_REQ = 0.01;
+export const MARKETING_STEP = 1.25; // demand multiplier per marketing level
+export const START_MONEY = 40;
+export const OFFLINE_CAP_SEC = 8 * 3600;
+export const OFFLINE_CHUNK = 1;
+export const SAVE_VERSION = 1;
