@@ -8,7 +8,8 @@ import type { Action, GameState, Result, SlotId, UpgradeId } from './types';
 export function upgradeCost(state: GameState, id: UpgradeId): number {
   const t = getTier(state.machine.tierId);
   const u = getUpgrade(id);
-  return u.baseCost * t.costScale * Math.pow(u.growth, state.machine.owned[id]) * activeEffects(state).costMul;
+  const mul = u.hardware ? activeEffects(state).costMul : 1;
+  return u.baseCost * t.costScale * Math.pow(u.growth, state.machine.owned[id]) * mul;
 }
 
 export function slotCost(state: GameState, slot: SlotId): number {

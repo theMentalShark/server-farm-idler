@@ -43,6 +43,9 @@ describe('import rejects bad input without touching anything', () => {
     expect(validate({ ...s, money: -5 } as never).ok).toBe(false);
     expect(validate({ ...s, machine: { ...s.machine, tierId: 'nope' } } as never).ok).toBe(false);
     expect(validate({ ...s, machine: { ...s.machine, clock: 99 } } as never).ok).toBe(false);
+    expect(validate({ ...s, events: { ...s.events, active: { id: 'nope', endsAt: 5 } } } as never).ok).toBe(false);
+    expect(validate({ ...s, events: { ...s.events, pending: { id: 'outage', startsAt: 'soon' } } } as never).ok).toBe(false);
+    expect(validate({ ...s, events: { ...s.events, history: [{ id: 'nope', at: 1 }] } } as never).ok).toBe(false);
     expect(deserialize(JSON.stringify({ ...s, version: 999 })).ok).toBe(false);
     expect(deserialize(JSON.stringify({ ...s, version: 0 })).ok).toBe(false);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  advance, apply, derive, newGame, newMachine, perJob, steadyState, yearOf, tierLockReason,
+  advance, apply, bestClock, bestPlan, candidates, derive, newGame, newMachine, perJob, steadyState, yearOf, tierLockReason,
   type GameState, type Machine, type UpgradeId,
 } from '../src/sim';
 import { JOBS, type JobId } from '../src/data/jobs';
@@ -88,14 +88,38 @@ describe('jobs favour different hardware', () => {
 });
 
 describe('events change the best choice', () => {
-  it('a crypto boom makes rendering the better job where web was best', () => {
-    const base = late(machineWith({ core: 4, psu: 4, fan: 4, heatsink: 3, uplink: 6, memory: 6, marketing: 8 }));
-    const without = bestSingleJob(base);
-    const boom = { ...base, events: { ...base.events, active: { id: 'crypto-boom', endsAt: 1e9 } } };
-    const withBoom = bestSingleJob(boom);
+  const ranking = (s: GameState) =>
+    JOBS.filter((j) => j.price > 0)
+      .map((j) => [j.id, steadyState({ ...s, jobs: { ...perJob(0), [j.id]: 1 } }, s.machine, 1).income] as const)
+      .sort((x, y) => y[1] - x[1])
+      .map(([id]) => id)
+      .join('>');
+  const during = (s: GameState, id: string): GameState => ({ ...s, events: { ...s.events, active: { id, endsAt: 1e9 } } });
+  const netRich = () => late(machineWith({ uplink: 8, memory: 14, core: 3, psu: 3, fan: 2, marketing: 10 }));
+  const mid = () => late(machineWith({ core: 4, psu: 4, fan: 4, heatsink: 3, uplink: 6, memory: 6, marketing: 8 }));
+  const blackFridayBuild = () => late(machineWith({ core: 0, memory: 11, uplink: 6, psu: 8, fan: 6, heatsink: 6, marketing: 2 }));
+
+  it('every event changes the ranking of at least two choices (jobs, clock or purchases)', () => {
+    const changed: Record<string, boolean> = {
+      'crypto-boom': ranking(during(netRich(), 'crypto-boom')) !== ranking(netRich()),
+      'ddos-wave': ranking(during(netRich(), 'ddos-wave')) !== ranking(netRich()),
+      outage: ranking(during(netRich(), 'outage')) !== ranking(netRich()),
+      'gpu-generation': ranking(during(netRich(), 'gpu-generation')) !== ranking(netRich()),
+      'black-friday': ranking(during(blackFridayBuild(), 'black-friday')) !== ranking(blackFridayBuild()),
+      heatwave: bestClock(during(netRich(), 'heatwave'), netRich().machine) !== bestClock(netRich(), netRich().machine),
+      'energy-spike': bestClock(during(mid(), 'energy-spike'), mid().machine) !== bestClock(mid(), mid().machine),
+      'chip-shortage': (() => {
+        const order = (s: GameState) => candidates(s, bestPlan(s)).filter((c) => Number.isFinite(c.payback)).sort((x, y) => x.payback - y.payback).map((c) => c.label).join('>');
+        return order(during(mid(), 'chip-shortage')) !== order(mid());
+      })(),
+    };
+    for (const e of EVENTS) expect(changed[e.id], e.id).toBe(true);
+  });
+
+  it('a crypto boom roughly doubles rendering income', () => {
+    const base = mid();
     const rendering = (s: GameState) => steadyState({ ...s, jobs: { ...perJob(0), rendering: 1 } }, s.machine, 1).income;
-    expect(rendering(boom)).toBeGreaterThan(rendering(base) * 2);
-    expect(withBoom === 'rendering' || without !== withBoom || rendering(boom) > rendering(base)).toBe(true);
+    expect(rendering(during(base, 'crypto-boom'))).toBeGreaterThan(rendering(base) * 2);
   });
 
   it('the event list covers the plan: boom, shortage, energy, heat, attack, outage, GPU, Black Friday', () => {
@@ -121,6 +145,10 @@ describe('events change the best choice', () => {
     const a = apply(normal, { type: 'buyUpgrade', id: 'core' }).state;
     const b = apply(short, { type: 'buyUpgrade', id: 'core' }).state;
     expect(1e6 - b.money).toBeCloseTo((1e6 - a.money) * 1.5, 9);
+    // Chip shortages hit hardware only: marketing costs the same.
+    const m1 = apply(normal, { type: 'buyUpgrade', id: 'marketing' }).state;
+    const m2 = apply(short, { type: 'buyUpgrade', id: 'marketing' }).state;
+    expect(1e6 - m2.money).toBeCloseTo(1e6 - m1.money, 9);
   });
 
   it('events start, end and leave a gap, deterministically for a seed', () => {
@@ -167,6 +195,26 @@ describe('calendar and eras', () => {
     expect(r.state.events).toEqual(s.events);
     expect(r.state.market.priceMul).toEqual(s.market.priceMul);
     expect(r.state.money).toBeGreaterThan(s.money);
+  });
+
+  it('an event that was active when the player left does not run for the whole absence', () => {
+    const base = { ...newGame(1), lastSavedAt: 1, calendar: 20 * 540, reputation: 1000, machine: machineWith({}) };
+    const withOutage = { ...base, events: { ...base.events, active: { id: 'outage', endsAt: base.calendar + 1e6 } } };
+    const t = 1 + 3 * 3600 * 1000;
+    const a = catchUp(base, t).state.money;
+    const b = catchUp(withOutage, t).state.money;
+    expect(Math.abs(b - a) / a).toBeLessThan(0.01);
+    // The stored event stays, so it resumes when the player is back online.
+    expect(catchUp(withOutage, t).state.events.active?.id).toBe('outage');
+  });
+
+  it('rendering demand does not depend on the calendar phase offline', () => {
+    const mk = (cal: number) => ({ ...newGame(1), money: 1e5, lastSavedAt: 1, calendar: cal, reputation: 1000, jobs: { ...perJob(0), rendering: 1 }, machine: machineWith({ uplink: 8, memory: 14, core: 6, psu: 8, fan: 6, heatsink: 6 }) });
+    const t = 1 + 2 * 3600 * 1000;
+    const a = catchUp(mk(20 * 540), t).state.money;
+    const b = catchUp(mk(20 * 540 + 22.5), t).state.money;
+    // The two phases differ by hundreds of dollars over two hours if the spike leaks into offline time.
+    expect(Math.abs(b - a)).toBeLessThan(1);
   });
 
   it('hardware is gated by era', () => {

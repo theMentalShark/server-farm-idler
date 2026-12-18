@@ -27,3 +27,6 @@ Ambiguities resolved the simpler way during the overnight build. Newest at the b
 23. **Tier unlock years are 2000 / 2001 / 2003 / 2005 / 2007**, earlier than the first draft, so the era gate does not itself create dead time. The era gate still stops buying a tier early.
 24. **Runner checks changed for Phase 2:** the runaway check compares 150 s averages of net income (a brief outage no longer looks like growth); the "gap over 10 minutes" check stops counting 20 minutes after the last tier is reached, because the content is used up until Phase 3; three seeds are run by default. Everything else is unchanged.
 25. **Job prices were tuned down** (rendering 5, security 2.5, storage 2, AI 6) until no job unlock made income jump more than 10x in five minutes.
+26. **Offline time ignores the active event and averages demand swings** (`derive(state, true)`). The calendar stands still offline, so otherwise an event active at departure would last the whole absence (an exploit: wait for a crypto boom, close the app). The event is stored and resumes online.
+27. **Chip shortage multiplies hardware costs only** (flag `hardware` on each upgrade in `src/data/upgrades.ts`); otherwise a uniform multiplier could not change any purchase ranking.
+28. **Save validation checks event ids and times**, so a tampered or damaged import cannot break rendering.

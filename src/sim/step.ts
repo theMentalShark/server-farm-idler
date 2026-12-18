@@ -19,7 +19,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 /** Pure: advances the game by dt seconds. Same state + dt + rng gives the same result. */
 export function step(state: GameState, dt: number, rng: Rng, opts: StepOptions = {}): GameState {
   const m = state.machine;
-  const d = derive(state);
+  const d = derive(state, opts.offline === true);
   const k = 1 - Math.exp(-dt / TAU);
   let temp = m.temp + (d.equilibriumTemp - m.temp) * k;
   let status = m.status;

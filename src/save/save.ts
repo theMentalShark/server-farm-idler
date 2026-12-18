@@ -1,6 +1,7 @@
 import { SAVE_VERSION } from '../data/constants';
 import { UPGRADES } from '../data/upgrades';
 import { TIERS } from '../data/tiers';
+import { EVENTS } from '../data/events';
 import { JOBS } from '../data/jobs';
 import { newGame } from '../sim/state';
 import type { GameState } from '../sim/types';
@@ -73,6 +74,11 @@ export function validate(raw: Json): { ok: true; state: GameState } | { ok: fals
   if (!isNum(raw.market.powerPrice) || !isNum(raw.market.nextDriftAt) || !isObj(raw.market.priceMul)) return bad('market prices');
   for (const j of JOBS) if (!isNum((raw.market.priceMul as Json)[j.id])) return bad(`price ${j.id}`);
   if (!isObj(raw.events) || !isNum(raw.events.nextAt) || !Array.isArray(raw.events.history)) return bad('events');
+  const known = (id: unknown) => typeof id === 'string' && EVENTS.some((e) => e.id === id);
+  const ev = raw.events as Json;
+  if (ev.active !== null && (!isObj(ev.active) || !known(ev.active.id) || !isNum(ev.active.endsAt))) return bad('active event');
+  if (ev.pending !== null && (!isObj(ev.pending) || !known(ev.pending.id) || !isNum(ev.pending.startsAt))) return bad('pending event');
+  for (const h of ev.history as unknown[]) if (!isObj(h) || !known(h.id) || !isNum(h.at)) return bad('event history');
   if (!isObj(raw.stats)) return bad('stats');
   for (const k of ['shutdowns', 'purchases', 'tierUps']) if (!isNum((raw.stats as Json)[k])) return bad(`stat ${k}`);
   return { ok: true, state: raw as unknown as GameState };

@@ -64,12 +64,13 @@ export function runningShares(state: GameState): { id: (typeof JOBS)[number]['id
   return w.filter((x) => x.w > 0).map((x) => ({ id: x.id, share: x.w / sum }));
 }
 
-export function evalJobs(state: GameState, m: Machine, effClock: number, down: boolean, fx: Effects): JobResult[] {
+export function evalJobs(state: GameState, m: Machine, effClock: number, down: boolean, fx: Effects, neutral = false): JobResult[] {
   const s = machineStats(m);
   const k = s.tier.incomeScale;
   return runningShares(state).map(({ id, share }) => {
     const j = getJob(id);
-    const spike = 1 + j.spiky * Math.sin((2 * Math.PI * state.calendar) / 90);
+    // Neutral (offline) time uses the average demand, not whatever phase the player left at.
+    const spike = neutral ? 1 : 1 + j.spiky * Math.sin((2 * Math.PI * state.calendar) / 90);
     const demand = s.demand * j.demandMul * fx.demandMul[id] * spike;
     const networkCap = ((share * s.uplinkMbps * fx.uplinkMul) / (MB_PER_REQ * j.net)) * k;
     const memoryCap = ((share * s.memoryGB) / (GB_PER_REQ_PER_SEC * j.mem)) * k;
@@ -130,10 +131,14 @@ function fmtReq(n: number): string {
   return n >= 100 ? n.toFixed(0) : n.toFixed(1);
 }
 
-export function derive(state: GameState): Derived {
+/**
+ * `neutral` is used for offline time: the calendar stands still while the player is away, so an
+ * event that was active when they left must not run for hours, and spiky demand averages out.
+ */
+export function derive(state: GameState, neutral = false): Derived {
   const m = state.machine;
   const s = machineStats(m);
-  const fx = activeEffects(state);
+  const fx = activeEffects(neutral ? { ...state, events: { ...state.events, active: null } } : state);
   const ambient = AMBIENT + fx.ambientDelta;
   const down = m.status === 'shutdown';
   const heatFactor = throttleFactor(m.temp);
@@ -141,7 +146,7 @@ export function derive(state: GameState): Derived {
   const wanted = m.clock * heatFactor;
   const effClock = down ? 0 : Math.min(wanted, pMax);
   const limiter: Derived['limiter'] = effClock < m.clock - 1e-9 ? (wanted > pMax ? 'power' : 'heat') : 'none';
-  const jobs = evalJobs(state, m, effClock, down, fx);
+  const jobs = evalJobs(state, m, effClock, down, fx, neutral);
   const sum = (f: (j: JobResult) => number) => jobs.reduce((a, j) => a + f(j), 0);
   const throughput = sum((j) => j.throughput);
   const income = sum((j) => j.income);
