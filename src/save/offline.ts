@@ -13,8 +13,13 @@ export interface AwaySummary {
 }
 
 /** Run the game forward for the time the app was closed. `now` is passed in so the sim stays pure. */
-export function catchUp(state: GameState, now: number, capSec = OFFLINE_CAP_SEC): { state: GameState; summary: AwaySummary } {
-  const elapsed = state.lastSavedAt > 0 ? Math.max(0, (now - state.lastSavedAt) / 1000) : 0;
+export function catchUp(
+  state: GameState,
+  now: number,
+  capSec = OFFLINE_CAP_SEC,
+  since = state.lastSavedAt,
+): { state: GameState; summary: AwaySummary } {
+  const elapsed = since > 0 ? Math.max(0, (now - since) / 1000) : 0;
   const counted = Math.min(elapsed, capSec);
   const rng = createRng(state.rngState);
   const next = counted > 0 ? advance(state, counted, rng, OFFLINE_CHUNK) : state;

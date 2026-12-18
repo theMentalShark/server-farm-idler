@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals';
-import { DT, OFFLINE_CAP_SEC, OFFLINE_CHUNK } from '../data/constants';
+import { DT, OFFLINE_CAP_SEC } from '../data/constants';
 import { advance, apply, derive, newGame, step } from '../sim';
 import type { Action, GameState } from '../sim';
 import { catchUp, type AwaySummary } from '../save/offline';
@@ -17,6 +17,7 @@ let rng = createRng(1);
 let acc = 0;
 let last = 0;
 let started = false;
+let lastWall = Date.now(); // wall-clock time the state was last brought up to date
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function showToast(text: string): void {
@@ -36,27 +37,29 @@ let frozen = false; // debug only: stops saves so tests can fake time away
 
 function persist(): void {
   if (frozen) return;
-  game.value = { ...game.value, lastSavedAt: Date.now() };
+  // The state is current as of the last frame, so that is the time to record. Stamping
+  // "now" while the tab is hidden would throw away the hidden time.
+  game.value = { ...game.value, lastSavedAt: lastWall };
   void saveGame(game.value);
+}
+
+/** Bring the game up to date after time passed without frames (hidden tab, sleep, busy device). */
+function catchUpTo(now: number): void {
+  const r = catchUp(game.value, now, OFFLINE_CAP_SEC, lastWall);
+  game.value = { ...r.state, lastSavedAt: game.value.lastSavedAt };
+  rng = createRng(game.value.rngState);
+  if (r.summary.seconds > 30) away.value = r.summary;
+  acc = 0;
 }
 
 function frame(ts: number): void {
   const dt = (ts - last) / 1000;
   last = ts;
-  if (dt > 2) {
-    // The tab was hidden or the device was busy: catch up in coarse chunks.
-    const before = game.value;
-    const counted = Math.min(dt, OFFLINE_CAP_SEC);
-    const after = advance(before, counted, rng, OFFLINE_CHUNK);
-    game.value = after;
-    if (dt > 30) {
-      away.value = {
-        seconds: dt, counted, capped: dt > OFFLINE_CAP_SEC, earned: after.totalEarned - before.totalEarned,
-        shutdowns: after.stats.shutdowns - before.stats.shutdowns, tierEnded: after.machine.status === 'shutdown',
-      };
-    }
+  const wall = Date.now();
+  if ((wall - lastWall) / 1000 > 2) {
+    catchUpTo(wall);
   } else {
-    acc += dt;
+    acc += Math.min(dt, 2);
     let s = game.value;
     let n = 0;
     while (acc >= DT && n < 20) {
@@ -66,6 +69,7 @@ function frame(ts: number): void {
     }
     if (n > 0) game.value = s;
   }
+  lastWall = wall;
   requestAnimationFrame(frame);
 }
 
@@ -84,11 +88,11 @@ export async function init(): Promise<void> {
   rng = createRng(state.rngState);
   ready.value = true;
   last = performance.now();
+  lastWall = Date.now();
   requestAnimationFrame(frame);
   setInterval(persist, 10_000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') persist();
-    else last = performance.now() - (Date.now() - game.value.lastSavedAt);
   });
   window.addEventListener('pagehide', persist);
   if (new URLSearchParams(location.search).has('debug')) installDebug();

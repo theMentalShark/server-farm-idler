@@ -111,3 +111,20 @@ test('touch targets are at least 44px and nothing overflows sideways', async ({ 
     expect(overflow).toBe(false);
   }
 });
+
+test('an hour in a hidden tab is credited in full, even with background saves in between', async ({ page }) => {
+  await page.clock.install();
+  await page.clock.runFor(200);
+  await page.evaluate(() => window.__sfi.setMoney(0));
+  const setVisibility = (v: 'hidden' | 'visible') =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, v);
+  await setVisibility('hidden');
+  await page.clock.fastForward('01:00:00'); // the 10 s save timer fires while hidden
+  await setVisibility('visible');
+  await page.clock.runFor(200);
+  await expect(page.getByTestId('away')).toBeVisible();
+  expect(await money(page)).toBeGreaterThan(3600 * 0.2 * 0.9);
+});
