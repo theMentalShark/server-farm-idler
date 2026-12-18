@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.log
+.claude/worktrees/
+test-results/
+playwright-report/
