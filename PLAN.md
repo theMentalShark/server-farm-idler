@@ -209,6 +209,43 @@ Tasks: scaffold; RNG and formatter; tables for tiers 1 to 5; `step`, `apply`, `d
 
 **Checks:** offline launch works, and a simulated run reaches prestige in the target range.
 
+## 5b. Redesign: build it from parts (pulls Phase 5 forward, replaces the Phase 1 upgrade ladder)
+
+Why: buying "+1 core" and "+1 memory" in a fixed order felt brainless. The player should choose a kind of machine and live with the trade-offs.
+
+**Start.** The player begins with cash and **no computer**. Nothing earns until a bootable build exists. The screen says exactly what is missing ("Needs a CPU", "The board does not fit this case").
+
+**Parts** (eight kinds, about 4 to 6 models each, unlocked by game year like the old tiers):
+
+| Part | What it sets |
+|---|---|
+| Case | Form factor and size. Size is the rent bill. Fan mounts, base cooling, the largest board and power supply it takes, the tallest cooler it clears. |
+| Motherboard | Form factor (ITX, ATX, server), CPU socket type and count, RAM type and slots, card slots, idle watts, price. |
+| CPU | Socket, cores, requests per core, watts, price. |
+| RAM stick | Type, size, watts, price. |
+| Network card | Mbps (also drives the bandwidth bill), needs a card slot. The board has a slow built-in port. |
+| Power supply | Watts, price. Limited by the case. |
+| Cooler | Cooling in W/K and height. |
+| Fan | Cooling in W/K, one per fan mount. |
+
+**Trade-offs by form factor.** ITX: cheap, tiny rent, but 1 socket, 2 RAM slots, 1 card slot, little airflow, low-profile coolers only, small power supply. ATX: the middle. Server: 2 sockets, many RAM slots and card slots, big airflow, high idle watts, high rent, high price. A small build is not worse, it suits different jobs and eras.
+
+**The stage chain does not change** (demand, network, memory, compute, heat). Parts only feed it: cores and requests per core give compute, RAM total gives memory, card Mbps gives network, watts and cooling give heat and the power limit. Jobs, events, bills, bottleneck display and the calendar all stay.
+
+**Selling.** Any part can be sold, mounted or not. Resale is a fraction of the price paid, falling with game-years of age down to a floor, and always below the price paid, so buying and selling in a loop always loses money. Full slots are what force a swap: the net cost of an upgrade is the new price minus the resale of what leaves.
+
+**Rules that keep it fair (each has a test).**
+1. Size feeds the existing space-rent bill (sum of case sizes). No other use yet.
+2. Resale comes from the price paid, not the current market, so shortages and Black Friday cannot be exploited.
+3. No softlock: in every era, starting cash (or cash plus resale of what you own) buys a working build.
+4. Every incompatible pair gives a specific sentence.
+5. In every era no single build is best for every job mix.
+6. Bills and rent are 0 with no machine; offline catch-up earns 0.
+7. Save version 3: an old save's machine is sold at resale into cash and the player starts with no computer (logged in DECISIONS.md).
+8. Bot: candidates are every slot swap and each case or board change, ranked by payback on the net cost.
+
+**Slices, each keeping npm run check green:** (1) parts data and `machineStats(build)` behind the same interface; (2) shop, build and sell screen; (3) the bot rewrite; (4) rebalance.
+
 ## 6. Interface rules
 
 - Portrait first. Bottom tabs appear only once their feature exists.
