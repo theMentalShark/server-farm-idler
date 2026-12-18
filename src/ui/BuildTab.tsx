@@ -1,4 +1,4 @@
-import { KIND_NAMES, getPart, type PartKind } from '../data/parts';
+import { KIND_NAMES, getPart, yearLabel, type PartKind } from '../data/parts';
 import { ROOMS, getRoom } from '../data/rooms';
 import { UPGRADES } from '../data/upgrades';
 import { buildParts, canInstall, isMaxed, resaleValue, upgradeCost, upgradeLevel, yearOf, machineStats } from '../sim';
@@ -55,7 +55,7 @@ export function BuildTab() {
             <div style="flex:1">
               <h3>{r.name} <span class="num dim">{r.capacity} units</span></h3>
               <p class="dim">{r.blurb} Rent {fmtMoney(r.rent)} a month.</p>
-              {locked && <p class="nogain">Available from {r.year}.</p>}
+              {locked && <p class="nogain">Available from {yearLabel(r.year)}.</p>}
               {!locked && small && <p class="nogain">Your {kase!.name} needs {kase!.size} units.</p>}
             </div>
             <button class="btn" disabled={locked || !!small} onClick={() => dispatch({ type: 'rentRoom', room: r.id })} data-testid={`room-${r.id}`}>Move here</button>

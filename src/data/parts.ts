@@ -136,3 +136,8 @@ export function getPart(id: string): PartDef {
   return p;
 }
 export const isPartId = (id: unknown): id is string => typeof id === 'string' && byId.has(id);
+
+/** A game year for the player: 2003 stays "2003", 2000.5 becomes "mid-2000". */
+export function yearLabel(y: number): string {
+  return Number.isInteger(y) ? String(y) : `mid-${Math.floor(y)}`;
+}

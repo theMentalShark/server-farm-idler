@@ -1,5 +1,5 @@
 import { UPGRADES, getUpgrade } from '../data/upgrades';
-import { PARTS, getPart, type PartDef } from '../data/parts';
+import { PARTS, getPart, yearLabel, type PartDef } from '../data/parts';
 import { ROOMS, getRoom } from '../data/rooms';
 import { getJob } from '../data/jobs';
 import { activeEffects, jobLockReason, yearOf } from './effects';
@@ -15,7 +15,7 @@ export function partPrice(state: GameState, def: PartDef): number {
 }
 
 export function partLockReason(state: GameState, def: PartDef): string | null {
-  return yearOf(state) < def.year ? `Available from ${def.year}.` : null;
+  return yearOf(state) < def.year ? `Available from ${yearLabel(def.year)}.` : null;
 }
 
 export function upgradeLevel(state: GameState, id: UpgradeId): number {
@@ -103,7 +103,7 @@ export function apply(state: GameState, action: Action): Result<GameState> {
       const room = ROOMS.find((r) => r.id === action.room);
       if (!room) return fail(state, 'Unknown room.');
       if (room.id === state.room) return fail(state, 'You are already renting that.');
-      if (yearOf(state) < room.year) return fail(state, `Available from ${room.year}.`);
+      if (yearOf(state) < room.year) return fail(state, `Available from ${yearLabel(room.year)}.`);
       const c = m.build.case ? getPart(m.build.case.def) : null;
       if (c && c.size! > room.capacity) return fail(state, `Your ${c.name} needs ${c.size} units and the ${room.name.toLowerCase()} holds ${room.capacity}.`);
       return { ok: true, state: reconcileState({ ...state, room: room.id }) };
