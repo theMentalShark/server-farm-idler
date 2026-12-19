@@ -83,8 +83,8 @@ export function PlanTab() {
 
       <div class="card">
         <div style="flex:1">
-          <h3>Build this now</h3>
-          <p class="dim">Your current machine is taken apart (its parts go to storage and matching ones are reused). {pv.reused > 0 ? `${pv.reused} part${pv.reused > 1 ? 's' : ''} you own ${pv.reused > 1 ? 'are' : 'is'} reused. ` : ''}You pay {fmtMoney(pv.buyCost)}.</p>
+          <h3>Build this now{g.others.length > 0 ? ` on machine #${g.machine.id}` : ''}</h3>
+          <p class="dim">The machine you are looking at is taken apart (its parts go to storage and matching ones are reused). {pv.reused > 0 ? `${pv.reused} part${pv.reused > 1 ? 's' : ''} you own ${pv.reused > 1 ? 'are' : 'is'} reused. ` : ''}You pay {fmtMoney(pv.buyCost)}.</p>
           {reason && !canBuild && <p class="nogain" data-testid="sheet-why">{reason}</p>}
         </div>
         <button class="btn money" disabled={!canBuild} onClick={() => dispatch({ type: 'sheetBuild', id: sheet.id })} data-testid="sheet-build">Build {fmtMoney(pv.buyCost)}</button>

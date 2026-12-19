@@ -14,7 +14,20 @@ export type { MachineStats };
 
 /** Customer demand before the job mix: it grows with the machine's generation and with marketing. */
 export function demandOf(state: GameState, s: MachineStats): number {
-  return BASE_DEMAND * GEN_SCALE_OF(s.gen) * Math.pow(MARKETING_STEP, state.marketing);
+  // Customers are shared by every running machine; the newest generation sets how big the customers are.
+  const rs = readyMachines(state);
+  const gen = Math.max(s.gen, ...rs.map((r) => r.gen));
+  return (BASE_DEMAND * GEN_SCALE_OF(gen) * Math.pow(MARKETING_STEP, state.marketing)) / Math.max(1, rs.length);
+}
+
+/** Stats of every machine in the fleet that can run. */
+export function readyMachines(state: GameState): MachineStats[] {
+  const out: MachineStats[] = [];
+  for (const m of [state.machine, ...state.others]) {
+    const s = machineStats(m);
+    if (s.ready) out.push(s);
+  }
+  return out;
 }
 
 export function throttleFactor(temp: number): number {
@@ -151,8 +164,7 @@ function fmtReq(n: number): string {
  * `neutral` is used for offline time: the calendar stands still while the player is away, so an
  * event that was active when they left must not run for hours, and spiky demand averages out.
  */
-export function derive(state: GameState, neutral = false): Derived {
-  const m = state.machine;
+function deriveOne(state: GameState, m: Machine, neutral: boolean): Derived {
   const s = machineStats(m);
   const fx = activeEffects(neutral ? { ...state, events: { ...state.events, active: null } } : state);
   const ambient = AMBIENT + fx.ambientDelta;
@@ -164,6 +176,7 @@ export function derive(state: GameState, neutral = false): Derived {
       effClock: 0, powerDraw: 0, load: 0, trafficMbps: 0, psuW: 0, cooling: 0, ambient, equilibriumTemp: ambient, heatFactor: 1, limiter: 'none', cores: 0,
       missing: s.missing, memoryGB: 0, uplinkMbps: 0, restartDelay: RESTART_DELAYS[Math.min(state.restart, RESTART_DELAYS.length - 1)],
       repRate: 0, year: yearOf(state), reason: s.missing ?? 'Needs parts.',
+      own: { income: 0, bills: zero, net: 0 }, fleet: { machines: 1, running: 0 },
     };
   }
   const down = m.status === 'shutdown';
@@ -205,7 +218,34 @@ export function derive(state: GameState, neutral = false): Derived {
     cooling: s.cooling, ambient, equilibriumTemp: ambient + powerDraw / s.cooling, heatFactor, limiter, cores: s.cores, missing: null,
     memoryGB: s.memoryGB, uplinkMbps: s.uplinkMbps, restartDelay: RESTART_DELAYS[Math.min(state.restart, RESTART_DELAYS.length - 1)], repRate: sum((j) => j.repRate),
     year: yearOf(state), reason,
+    own: { income, bills, net: income - bills.total }, fleet: { machines: 1, running: 1 },
   };
+}
+
+/** Every machine worked out on its own; the first is the one you are looking at. */
+export function deriveEach(state: GameState, neutral = false): Derived[] {
+  return [state.machine, ...state.others].map((m) => deriveOne(state, m, neutral));
+}
+
+/** The machine you are looking at, with money totals for the whole fleet. */
+export function derive(state: GameState, neutral = false): Derived {
+  return fleetOf(deriveEach(state, neutral));
+}
+
+/** Combines the machines' own results into the fleet view. */
+export function fleetOf(all: Derived[]): Derived {
+  const a = all[0];
+  if (all.length === 1) return a;
+  const running = all.filter((d) => !d.missing);
+  const sum = (f: (d: Derived) => number) => all.reduce((x, d) => x + f(d), 0);
+  // The room is rented once, however many machines are in it.
+  const space = Math.max(...all.map((d) => d.bills.space));
+  const power = sum((d) => d.bills.power);
+  const bandwidth = sum((d) => d.bills.bandwidth);
+  const staff = sum((d) => d.bills.staff);
+  const bills: Bills = { power, space, bandwidth, staff, total: power + space + bandwidth + staff };
+  const income = sum((d) => d.income);
+  return { ...a, income, bills, net: income - bills.total, repRate: sum((d) => d.repRate), fleet: { machines: all.length, running: running.length } };
 }
 
 export interface SteadyState {

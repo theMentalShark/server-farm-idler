@@ -6,7 +6,8 @@ import { activeEffects, jobLockReason, yearOf } from './effects';
 import { GEN_SCALE_OF, STARTER_COST, STARTER_IDS, buildParts, emptyBuild, installReason, place, planBuild, reconcile, replacedBy, resaleValue, take } from './build';
 import { KIND_ORDER } from '../data/parts';
 import { clampClock } from './state';
-import type { Action, GameState, Part, Result, UpgradeId } from './types';
+import type { Action, GameState, Machine, Part, Result, UpgradeId } from './types';
+import { newMachine } from './state';
 
 export const MAX_SHEETS = 12;
 export const MAX_SHEET_PARTS = 40;
@@ -43,13 +44,20 @@ export function findPart(state: GameState, iid: number): { part: Part; installed
 }
 
 export const roomCapacity = (state: GameState) => getRoom(state.room).capacity;
+export const MAX_MACHINES = 12;
+
+const caseSize = (m: Machine) => (m.build.case ? getPart(m.build.case.def).size! : 0);
+/** Room units taken by the other machines in the fleet. */
+export const usedByOthers = (state: GameState) => state.others.reduce((a, m) => a + caseSize(m), 0);
+/** Room units the machine you are working on can use. */
+export const availableRoom = (state: GameState) => roomCapacity(state) - usedByOthers(state);
 
 /** Every part the player owns, installed or not. */
 export const ownedParts = (state: GameState): Part[] => [...buildParts(state.machine.build), ...state.inventory];
 
 /** Whether this part could be installed right now, and why not. */
 export function canInstall(state: GameState, def: PartDef): string | null {
-  return installReason(state.machine.build, def, roomCapacity(state));
+  return installReason(state.machine.build, def, availableRoom(state));
 }
 
 function fail(state: GameState, reason: string): Result<GameState> {
@@ -59,7 +67,7 @@ function fail(state: GameState, reason: string): Result<GameState> {
 /** Removes a part from wherever it is. Parts that no longer fit go to storage. */
 function detach(state: GameState, iid: number): GameState {
   const m = state.machine;
-  const built = reconcile(take(m.build, iid), roomCapacity(state));
+  const built = reconcile(take(m.build, iid), availableRoom(state));
   return coolIfDismantled(state, {
     ...state,
     inventory: [...state.inventory.filter((p) => p.iid !== iid), ...built.evicted],
@@ -79,7 +87,7 @@ function coolIfDismantled(before: GameState, after: GameState): GameState {
 function installPart(state: GameState, part: Part): GameState {
   const def = getPart(part.def);
   const placed = place(state.machine.build, part);
-  const built = reconcile(placed.build, roomCapacity(state));
+  const built = reconcile(placed.build, availableRoom(state));
   let next: GameState = {
     ...state,
     inventory: [...state.inventory.filter((p) => p.iid !== part.iid), ...(placed.displaced ? [placed.displaced] : []), ...built.evicted],
@@ -108,8 +116,8 @@ export function apply(state: GameState, action: Action): Result<GameState> {
       if (!room) return fail(state, 'Unknown room.');
       if (room.id === state.room) return fail(state, 'You are already renting that.');
       if (yearOf(state) < room.year) return fail(state, `Available from ${yearLabel(room.year)}.`);
-      const c = m.build.case ? getPart(m.build.case.def) : null;
-      if (c && c.size! > room.capacity) return fail(state, `Your ${c.name} needs ${c.size} units and the ${room.name.toLowerCase()} holds ${room.capacity}.`);
+      const need = usedByOthers(state) + caseSize(m);
+      if (need > room.capacity) return fail(state, `Your machines need ${need} units and the ${room.name.toLowerCase()} holds ${room.capacity}.`);
       return { ok: true, state: reconcileState({ ...state, room: room.id }) };
     }
     case 'buyUpgrade': {
@@ -158,6 +166,29 @@ export function apply(state: GameState, action: Action): Result<GameState> {
       const part: Part = { iid: s.nextIid, def: def.id, paid: price, at: s.calendar };
       s = { ...s, money: s.money + gain - price, nextIid: s.nextIid + 1, stats: { ...s.stats, purchases: s.stats.purchases + 1 } };
       return { ok: true, state: installPart(s, part) };
+    }
+    case 'addMachine': {
+      if (state.others.length + 1 >= MAX_MACHINES) return fail(state, `You can run ${MAX_MACHINES} machines.`);
+      if (!m.build.case) return fail(state, 'Finish this machine first: it has no case yet.');
+      const used = usedByOthers(state) + caseSize(m);
+      if (used >= roomCapacity(state)) return fail(state, `The ${getRoom(state.room).name.toLowerCase()} is full (${used}/${roomCapacity(state)} units). Rent a bigger room.`);
+      return { ok: true, state: { ...state, others: [...state.others, m], machine: newMachine(state.nextMachine), nextMachine: state.nextMachine + 1 } };
+    }
+    case 'selectMachine': {
+      if (action.id === m.id) return { ok: true, state };
+      const i = state.others.findIndex((o) => o.id === action.id);
+      if (i < 0) return fail(state, 'No such machine.');
+      const others = state.others.map((o, j) => (j === i ? m : o));
+      return { ok: true, state: { ...state, machine: state.others[i], others } };
+    }
+    case 'scrapMachine': {
+      if (state.others.length === 0) return fail(state, 'You need at least one machine.');
+      const target = action.id === m.id ? m : state.others.find((o) => o.id === action.id);
+      if (!target) return fail(state, 'No such machine.');
+      const parts = buildParts(target.build);
+      const gone = (x: Machine) => x.id === target.id;
+      const rest = [state.machine, ...state.others].filter((x) => !gone(x));
+      return { ok: true, state: { ...state, inventory: [...state.inventory, ...parts], machine: rest[0], others: rest.slice(1) } };
     }
     case 'sheetNew': {
       if (state.sheets.length >= MAX_SHEETS) return fail(state, `You can keep ${MAX_SHEETS} build sheets. Delete one first.`);
@@ -221,7 +252,7 @@ export function apply(state: GameState, action: Action): Result<GameState> {
 }
 
 function reconcileState(state: GameState): GameState {
-  const built = reconcile(state.machine.build, roomCapacity(state));
+  const built = reconcile(state.machine.build, availableRoom(state));
   return { ...state, inventory: [...state.inventory, ...built.evicted], machine: { ...state.machine, build: built.build } };
 }
 

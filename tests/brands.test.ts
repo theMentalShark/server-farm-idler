@@ -241,7 +241,7 @@ describe('saves from version 3', () => {
     const r = migrate(v3);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.state.version).toBe(4);
+    expect(r.state.version).toBe(5);
     expect(r.state.market.billingPerReq).toBe(0.1);
     expect(r.state.machine.build.gpus).toEqual([]);
     expect(r.state.machine.build.drives).toEqual([]);

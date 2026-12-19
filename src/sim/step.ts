@@ -6,7 +6,8 @@ import { EVENTS, getEvent } from '../data/events';
 import { JOBS } from '../data/jobs';
 import type { Rng } from '../util/rng';
 import { rescue } from './apply';
-import { derive } from './derive';
+import { deriveEach, fleetOf } from './derive';
+import type { Derived, Machine } from './types';
 import { yearOf } from './effects';
 import type { GameState } from './types';
 
@@ -19,30 +20,34 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 
 /** Pure: advances the game by dt seconds. Same state + dt + rng gives the same result. */
 export function step(state: GameState, dt: number, rng: Rng, opts: StepOptions = {}): GameState {
-  const m = state.machine;
-  const d = derive(state, opts.offline === true);
-  if (d.missing) {
+  const each = deriveEach(state, opts.offline === true);
+  const d = fleetOf(each);
+  if (each.every((e) => e.missing)) {
     // With nothing runnable and nothing left to build one from, a salvaged starter set arrives.
     const saved = rescue(state);
     if (saved !== state) return step(saved, dt, rng, opts);
   }
-  const k = 1 - Math.exp(-dt / TAU);
-  let temp = m.temp + (d.equilibriumTemp - m.temp) * k;
-  let status = m.status;
-  let timer = m.shutdownTimer;
   let shutdowns = state.stats.shutdowns;
-
-  if (m.status === 'shutdown') {
-    timer = Math.max(0, timer - dt);
-    if (timer <= 0 && temp < RESTART_TEMP) status = 'running';
-  } else if (temp >= SHUTDOWN_TEMP) {
-    status = 'shutdown';
-    timer = d.restartDelay;
-    shutdowns += 1;
-  } else {
-    status = d.heatFactor < 1 ? 'throttled' : 'running';
-  }
-  if (temp < AMBIENT) temp = AMBIENT;
+  const k = 1 - Math.exp(-dt / TAU);
+  const heat = (m: Machine, e: Derived): Machine => {
+    let temp = m.temp + (e.equilibriumTemp - m.temp) * k;
+    let status = m.status;
+    let timer = m.shutdownTimer;
+    if (m.status === 'shutdown') {
+      timer = Math.max(0, timer - dt);
+      if (timer <= 0 && temp < RESTART_TEMP) status = 'running';
+    } else if (temp >= SHUTDOWN_TEMP) {
+      status = 'shutdown';
+      timer = e.restartDelay;
+      shutdowns += 1;
+    } else {
+      status = e.heatFactor < 1 ? 'throttled' : 'running';
+    }
+    if (temp < AMBIENT) temp = AMBIENT;
+    return { ...m, temp, status, shutdownTimer: timer };
+  };
+  const machine = heat(state.machine, each[0]);
+  const others = state.others.map((m, i) => heat(m, each[i + 1]));
 
   let next: GameState = {
     ...state,
@@ -52,7 +57,8 @@ export function step(state: GameState, dt: number, rng: Rng, opts: StepOptions =
     totalEarned: state.totalEarned + d.income * dt,
     reputation: state.reputation + d.repRate * dt,
     gameTime: state.gameTime + dt,
-    machine: { ...m, temp, status, shutdownTimer: timer },
+    machine,
+    others,
     stats: { ...state.stats, shutdowns },
   };
   if (!opts.offline) next = tickWorld(next, dt, rng);

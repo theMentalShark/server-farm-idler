@@ -240,7 +240,7 @@ describe('saves from before the parts system', () => {
     const r = migrate(v1);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.state.version).toBe(4);
+    expect(r.state.version).toBe(5);
     expect(r.state.money).toBe(900);
     expect(r.state.machine.clock).toBe(1.2);
     expect(derive(r.state).missing).toBe('Needs a case.');

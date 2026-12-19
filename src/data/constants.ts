@@ -17,7 +17,7 @@ export const MARKETING_STEP = 1.25; // demand multiplier per marketing level
 export const START_MONEY = 900;
 export const OFFLINE_CAP_SEC = 8 * 3600;
 export const OFFLINE_CHUNK = 1;
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 // Phase 2: calendar, bills, market
 export const START_YEAR = 2000;

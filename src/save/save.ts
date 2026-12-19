@@ -70,6 +70,15 @@ MIGRATIONS[3] = (raw) => {
   };
 };
 
+// v4 -> v5: a room can hold several machines. The one machine becomes machine 1 and the rest of the fleet starts empty.
+MIGRATIONS[4] = (raw) => ({
+  ...raw,
+  version: 5,
+  machine: { ...(raw.machine as Json), id: 1 },
+  others: [],
+  nextMachine: 2,
+});
+
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isObj = (x: unknown): x is Json => typeof x === 'object' && x !== null && !Array.isArray(x);
 
@@ -94,15 +103,38 @@ export function validate(raw: Json): { ok: true; state: GameState } | { ok: fals
   if ((raw.money as number) < 0) return bad('money');
   const m = raw.machine;
   if (!isObj(m)) return bad('machine');
+  if (!Number.isInteger(m.id) || (m.id as number) < 1) return bad('machine id');
   if (!isNum(m.clock) || m.clock < 0.5 || m.clock > 1.5) return bad('clock');
   if (!isNum(m.temp) || m.temp < 0 || m.temp > 300) return bad('temperature');
   if (!isNum(m.shutdownTimer) || m.shutdownTimer < 0) return bad('shutdown timer');
   if (m.status !== 'running' && m.status !== 'throttled' && m.status !== 'shutdown') return bad('status');
+  const checkMachine = (mm: unknown): string | null => {
+    if (!isObj(mm) || !Number.isInteger(mm.id) || (mm.id as number) < 1) return 'machine id';
+    if (!isNum(mm.clock) || mm.clock < 0.5 || mm.clock > 1.5) return 'clock';
+    if (!isNum(mm.temp) || mm.temp < 0 || mm.temp > 300) return 'temperature';
+    if (!isNum(mm.shutdownTimer) || mm.shutdownTimer < 0) return 'shutdown timer';
+    if (mm.status !== 'running' && mm.status !== 'throttled' && mm.status !== 'shutdown') return 'status';
+    const bb = mm.build;
+    if (!isObj(bb)) return 'build';
+    for (const k of ['case', 'board', 'psu', 'cooler']) if (bb[k] !== null && !goodPart(bb[k])) return `part ${k}`;
+    for (const k of ['cpus', 'ram', 'nics', 'gpus', 'drives', 'fans']) if (!Array.isArray(bb[k]) || !(bb[k] as unknown[]).every(goodPart)) return `parts ${k}`;
+    return null;
+  };
   const goodPart = (p: unknown) => isObj(p) && isPartId(p.def) && Number.isInteger(p.iid) && isNum(p.paid) && p.paid >= 0 && isNum(p.at);
   const bd = m.build;
   if (!isObj(bd)) return bad('build');
   for (const k of ['case', 'board', 'psu', 'cooler']) if (bd[k] !== null && !goodPart(bd[k])) return bad(`part ${k}`);
   for (const k of ['cpus', 'ram', 'nics', 'gpus', 'drives', 'fans']) if (!Array.isArray(bd[k]) || !(bd[k] as unknown[]).every(goodPart)) return bad(`parts ${k}`);
+  if (!Array.isArray(raw.others) || raw.others.length > 11 || !isNum(raw.nextMachine)) return bad('fleet');
+  const ids = new Set<number>([m.id as number]);
+  for (const o of raw.others as unknown[]) {
+    const why = checkMachine(o);
+    if (why) return bad(`fleet ${why}`);
+    const id = (o as Json).id as number;
+    if (ids.has(id) || id >= (raw.nextMachine as number)) return bad('fleet ids');
+    ids.add(id);
+  }
+  if ((m.id as number) >= (raw.nextMachine as number)) return bad('machine id');
   if (!Array.isArray(raw.sheets) || raw.sheets.length > 12 || !isNum(raw.nextSheet)) return bad('sheets');
   for (const sh of raw.sheets as unknown[]) {
     if (!isObj(sh) || !isNum(sh.id) || typeof sh.name !== 'string' || sh.name.length > 30 || !Array.isArray(sh.parts) || sh.parts.length > 40 || !sh.parts.every(isPartId)) return bad('sheet');

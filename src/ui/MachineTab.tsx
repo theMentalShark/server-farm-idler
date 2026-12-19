@@ -1,9 +1,33 @@
-import { steadyState } from '../sim';
+import { apply, roomCapacity, steadyState, usedByOthers } from '../sim';
+import { getPart } from '../data/parts';
+import { getRoom } from '../data/rooms';
 import { CLOCK_MAX, CLOCK_MIN } from '../data/constants';
 import { fmtMoney } from '../util/format';
 import { buildParts } from '../sim';
 import { Schematic } from './Schematic';
 import { derived, dispatch, game } from './store';
+
+/** The machines in the room: pick one to look at and change, or add another. */
+function MachineBar() {
+  const g = game.value;
+  const all = [g.machine, ...g.others].sort((a, b) => a.id - b.id);
+  const used = usedByOthers(g) + (g.machine.build.case ? getPart(g.machine.build.case.def).size! : 0);
+  const add = apply(g, { type: 'addMachine' });
+  if (all.length === 1 && !add.ok && !g.machine.build.case) return null;
+  return (
+    <div data-testid="machine-bar">
+      <div class="chips">
+        {all.map((m) => (
+          <button key={m.id} class={`chip${m.id === g.machine.id ? ' on' : ''}`} onClick={() => dispatch({ type: 'selectMachine', id: m.id })} data-testid={`machine-${m.id}`}>
+            #{m.id} {m.build.case ? getPart(m.build.case.def).name : 'empty'}{m.status === 'shutdown' ? ' ⚠' : ''}
+          </button>
+        ))}
+        <button class="chip" disabled={!add.ok} onClick={() => dispatch({ type: 'addMachine' })} data-testid="add-machine">+ Machine</button>
+      </div>
+      <p class="dim num" data-testid="room-used">{getRoom(g.room).name}: {used}/{roomCapacity(g)} units used{!add.ok && g.machine.build.case ? ` · ${add.reason}` : ''}</p>
+    </div>
+  );
+}
 
 function ClockControl() {
   const g = game.value;
@@ -70,6 +94,8 @@ export function MachineTab(p: { go: (t: 'build' | 'shop') => void }) {
   if (d.missing) {
     const empty = buildParts(g.machine.build).length === 0 && g.inventory.length === 0;
     return (
+      <>
+      <MachineBar />
       <div class="empty-state" data-testid="no-computer">
         <h2>{empty ? 'You have no computer yet' : 'Your computer is not finished'}</h2>
         <p data-testid="reason">{d.missing}</p>
@@ -79,10 +105,12 @@ export function MachineTab(p: { go: (t: 'build' | 'shop') => void }) {
           <button class="btn" onClick={() => p.go('build')} data-testid="go-build">See your build</button>
         </div>
       </div>
+      </>
     );
   }
   return (
     <>
+      <MachineBar />
       <Schematic />
       <div class={`reason ${cls}`} role="status" data-testid="reason">{d.reason}</div>
       <MoneyCard />

@@ -26,6 +26,8 @@ export interface Build {
 }
 
 export interface Machine {
+  /** Stays the same when you switch between machines. */
+  id: number;
   build: Build;
   clock: number;
   temp: number;
@@ -81,7 +83,11 @@ export interface GameState {
   restart: number;
   /** Generation of the last board installed; marketing starts over when it changes. */
   gen: number;
+  /** The machine you are looking at and changing. */
   machine: Machine;
+  /** The rest of the fleet. All machines share the room, the job mix, the parts storage and the customers. */
+  others: Machine[];
+  nextMachine: number;
   sheets: Sheet[];
   nextSheet: number;
   market: Market;
@@ -99,6 +105,9 @@ export type Action =
   | { type: 'buyUpgrade'; id: UpgradeId }
   | { type: 'setClock'; clock: number }
   | { type: 'setJob'; job: JobId; weight: number }
+  | { type: 'addMachine' }
+  | { type: 'selectMachine'; id: number }
+  | { type: 'scrapMachine'; id: number }
   | { type: 'sheetNew'; name: string; parts?: string[] }
   | { type: 'sheetRename'; id: number; name: string }
   | { type: 'sheetDelete'; id: number }
@@ -140,8 +149,13 @@ export interface Derived {
   throughput: number;
   /** Gross income per second. */
   income: number;
+  /** Fleet totals: the money that actually moves. For one machine they equal `own`. */
   bills: Bills;
   net: number;
+  /** The machine you are looking at, on its own (its share of the room rent included). */
+  own: { income: number; bills: Bills; net: number };
+  /** How many machines are running. */
+  fleet: { machines: number; running: number };
   jobs: JobResult[];
   bottleneck: Stage;
   /** How full each stage is (0 to 1), averaged over the running jobs by income. */

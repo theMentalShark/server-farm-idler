@@ -1,6 +1,6 @@
 import { getPart } from '../data/parts';
 import { ROOMS, type RoomDef } from '../data/rooms';
-import { ownedParts, partPrice, roomCapacity } from './apply';
+import { availableRoom, ownedParts, partPrice, usedByOthers } from './apply';
 import { bootReason, planBuild } from './build';
 import { derive, steadyState } from './derive';
 import type { Bills, Build, Derived, GameState, Machine, Sheet } from './types';
@@ -35,7 +35,7 @@ export interface SheetPreview {
 export function previewSheet(state: GameState, sheet: Sheet): SheetPreview {
   const { build, problems } = planBuild(state, sheet.parts);
   const missing = bootReason(build);
-  const machine: Machine = { build, clock: 1, temp: 25, status: 'running', shutdownTimer: 0 };
+  const machine: Machine = { id: state.machine.id, build, clock: 1, temp: 25, status: 'running', shutdownTimer: 0 };
   let total = 0;
   let buyCost = 0;
   let reused = 0;
@@ -48,7 +48,7 @@ export function previewSheet(state: GameState, sheet: Sheet): SheetPreview {
     if (have > 0) { pool.set(id, have - 1); reused++; } else buyCost += price;
   }
   const kase = build.case ? getPart(build.case.def) : null;
-  const roomNeeded = kase && kase.size! > roomCapacity(state) ? ROOMS.filter((r) => r.capacity >= kase.size!).sort((a, b) => a.capacity - b.capacity)[0] ?? null : null;
+  const roomNeeded = kase && kase.size! > availableRoom(state) ? ROOMS.filter((r) => r.capacity >= kase.size! + usedByOthers(state)).sort((a, b) => a.capacity - b.capacity)[0] ?? null : null;
   const base = { build, problems, missing, ready: missing === null, total, buyCost, reused, roomNeeded };
   if (missing) {
     const zero: Bills = { power: 0, space: 0, bandwidth: 0, staff: 0, total: 0 };

@@ -1,7 +1,7 @@
 import { KIND_NAMES, getPart, yearLabel, type PartKind } from '../data/parts';
 import { ROOMS, getRoom } from '../data/rooms';
 import { UPGRADES } from '../data/upgrades';
-import { buildParts, canInstall, isMaxed, resaleValue, upgradeCost, upgradeLevel, yearOf, machineStats } from '../sim';
+import { buildParts, canInstall, usedByOthers, isMaxed, resaleValue, upgradeCost, upgradeLevel, yearOf, machineStats } from '../sim';
 import type { Part } from '../sim';
 import { fmtMoney } from '../util/format';
 import { dispatch, game } from './store';
@@ -43,13 +43,22 @@ export function BuildTab() {
       <h2>Room</h2>
       <div class="card">
         <div style="flex:1">
-          <h3>{room.name} <span class="num dim">{kase ? `${kase.size}/` : ''}{room.capacity} units</span></h3>
+          <h3>{room.name} <span class="num dim">{usedByOthers(g) + (kase ? kase.size! : 0)}/{room.capacity} units</span></h3>
           <p class="dim">{room.blurb} Rent {fmtMoney(room.rent)} a month at generation 1 prices.</p>
         </div>
       </div>
+      {g.others.length > 0 && (
+        <div class="card">
+          <div style="flex:1">
+            <h3>This is machine #{g.machine.id} of {g.others.length + 1}</h3>
+            <p class="dim">Switch machines on the Machine tab. Scrapping one sends its parts to storage.</p>
+          </div>
+          <button class="btn" onClick={() => dispatch({ type: 'scrapMachine', id: g.machine.id })} data-testid="scrap-machine">Scrap this machine</button>
+        </div>
+      )}
       {ROOMS.filter((r) => r.id !== g.room).map((r) => {
         const locked = yearOf(g) < r.year;
-        const small = kase && kase.size! > r.capacity;
+        const small = kase && usedByOthers(g) + kase.size! > r.capacity;
         return (
           <div class="card" key={r.id}>
             <div style="flex:1">

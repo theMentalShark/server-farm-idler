@@ -6,8 +6,8 @@ import { STARTER_IDS, emptyBuild } from './build';
 import { JOBS, type JobId } from '../data/jobs';
 import type { GameState, Machine } from './types';
 
-export function newMachine(): Machine {
-  return { build: emptyBuild(), clock: 1, temp: AMBIENT, status: 'running', shutdownTimer: 0 };
+export function newMachine(id = 1): Machine {
+  return { id, build: emptyBuild(), clock: 1, temp: AMBIENT, status: 'running', shutdownTimer: 0 };
 }
 
 export const perJob = (v: number): Record<JobId, number> =>
@@ -31,6 +31,8 @@ export function newGame(seed = 1): GameState {
     restart: 0,
     gen: 0,
     machine: newMachine(),
+    others: [],
+    nextMachine: 2,
     sheets: [{ id: 1, name: 'Starter build', parts: [...STARTER_IDS] }],
     nextSheet: 2,
     market: { billingPerReq: BASE_BILLING_PER_REQ, priceMul: perJob(1), powerPrice: BASE_POWER_PRICE, nextDriftAt: DRIFT_INTERVAL },

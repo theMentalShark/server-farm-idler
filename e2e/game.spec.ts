@@ -314,3 +314,27 @@ test('graphics cards, drives and water cooling are in the shop with their brands
   await page.getByTestId('shop-kind-cpu').click();
   await expect(page.getByTestId('part-cpu-a-std-g0')).toContainText('Apex');
 });
+
+test('a room can hold several machines: add one, switch between them, and both earn', async ({ page }) => {
+  await page.evaluate(() => window.__sfi.advance(1700)); // spare room, then the garage in 2003 is far off: use the spare room only
+  await page.evaluate(() => window.__sfi.setMoney(1e6));
+  await page.evaluate(() => window.__sfi.act({ type: 'rentRoom', room: 'room' }));
+  await build(page, ['case-atx', 'board-atx-g0', 'cpu-std-g0', 'ram-m-g0', 'ram-m-g0', 'psu-mid-g0', 'cooler-tower-g0', 'fan-g0', 'nic-c-g0'], 5000);
+  await page.getByTestId('tab-machine').click();
+  await expect(page.getByTestId('room-used')).toContainText('2/3 units');
+  await expect(page.getByTestId('add-machine')).toBeEnabled();
+  await page.getByTestId('add-machine').click();
+  await expect(page.getByTestId('no-computer')).toBeVisible(); // the new machine is empty
+  await expect(page.getByTestId('machine-1')).toContainText('ATX tower');
+  // the new one only fits what is left of the room: an ITX cube (1 unit), not another tower
+  await build(page, ['case-itx', 'board-itx-g0', 'cpu-lite-g0', 'ram-s-g0', 'psu-small-g0', 'cooler-low-g0'], 5000);
+  await expect(page.getByTestId('room-used')).toContainText('3/3 units');
+  await expect(page.getByTestId('add-machine')).toBeDisabled();
+  expect(await page.evaluate(() => window.__sfi.state.others.length)).toBe(1);
+  await page.evaluate(() => window.__sfi.advance(120));
+  await page.getByTestId('machine-1').click();
+  await expect(page.getByTestId('income')).toBeVisible();
+  expect(await page.evaluate(() => window.__sfi.state.machine.id)).toBe(1);
+  await page.getByTestId('tab-build').click();
+  await expect(page.getByTestId('scrap-machine')).toBeVisible();
+});

@@ -201,7 +201,7 @@ describe('rooms', () => {
     expect(r.ok).toBe(false);
     const garage = apply(s, { type: 'rentRoom', room: 'garage' }).state;
     expect(derive(garage).bills.space).toBeGreaterThan(derive(s).bills.space);
-    expect(ROOMS.length).toBe(3);
+    expect(ROOMS.length).toBe(5);
   });
 
   it('a bigger case has a staff bill, a small one does not', () => {
