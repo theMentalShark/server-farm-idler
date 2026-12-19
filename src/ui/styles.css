@@ -76,3 +76,7 @@ nav.tabs button { font-size: 11.5px; }
 .name { width: 100%; min-height: 44px; background: #0d151d; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; font-size: 16px; font-weight: 600; box-sizing: border-box; }
 .moneycard.bad { border-color: var(--danger); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+
+.slothead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
+.slothead h3 { margin: 0; }
+.picker { border-left: 3px solid var(--accent, #3b9cff); padding-left: 8px; margin: 6px 0 10px; }

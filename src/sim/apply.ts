@@ -138,7 +138,9 @@ export function apply(state: GameState, action: Action): Result<GameState> {
     case 'uninstall': {
       const f = findPart(state, action.iid);
       if (!f || !f.installed) return fail(state, 'That part is not installed.');
-      return { ok: true, state: detach(state, action.iid) };
+      // Taken out of the machine, it goes to storage (the part itself, then anything that stopped fitting).
+      const out = detach(state, action.iid);
+      return { ok: true, state: { ...out, inventory: [f.part, ...out.inventory] } };
     }
     case 'sell': {
       const f = findPart(state, action.iid);

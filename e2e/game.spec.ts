@@ -338,3 +338,28 @@ test('a room can hold several machines: add one, switch between them, and both e
   await page.getByTestId('tab-build').click();
   await expect(page.getByTestId('scrap-machine')).toBeVisible();
 });
+
+test('open a computer, pick parts slot by slot, and the Shop lists what is not installed', async ({ page }) => {
+  await page.evaluate(() => window.__sfi.setMoney(5000));
+  await page.getByTestId('tab-build').click();
+  await page.getByTestId('pick-case').click();
+  await expect(page.getByTestId('picker-case')).toBeVisible();
+  await page.getByTestId('buy-part-case-atx').click();
+  await expect(page.getByTestId('slot-case')).toContainText('ATX tower');
+  await page.getByTestId('pick-case').click(); // closes
+  await expect(page.getByTestId('picker-case')).toHaveCount(0);
+  await page.getByTestId('pick-board').click();
+  await page.getByTestId('buy-part-board-atx-g0').click();
+  await expect(page.getByTestId('slot-board')).toBeVisible();
+  await page.getByTestId('pick-cpu').click();
+  await page.getByTestId('buy-part-cpu-std-g0').click();
+  await expect(page.getByTestId('slot-cpu')).toHaveCount(1);
+  // remove the CPU: it goes to storage and the Shop shows it as not installed
+  await page.getByTestId('slot-cpu').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByTestId('slot-cpu')).toHaveCount(0);
+  await page.getByTestId('tab-shop').click();
+  await expect(page.getByTestId('shop-nothing-stored')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="shop-stored-"]')).toContainText('Standard');
+  await page.locator('[data-testid^="shop-install-"]').first().click();
+  await expect(page.locator('[data-testid^="shop-stored-"]')).toHaveCount(0);
+});

@@ -1,6 +1,8 @@
 import { KIND_NAMES, getPart, yearLabel, type PartKind } from '../data/parts';
 import { ROOMS, getRoom } from '../data/rooms';
 import { UPGRADES } from '../data/upgrades';
+import { useState } from 'preact/hooks';
+import { PartList } from './PartList';
 import { buildParts, canInstall, usedByOthers, isMaxed, resaleValue, upgradeCost, upgradeLevel, yearOf, machineStats } from '../sim';
 import type { Part } from '../sim';
 import { fmtMoney } from '../util/format';
@@ -24,12 +26,30 @@ function Row(p: { kind: PartKind; part: Part; testid: string }) {
   );
 }
 
-function Empty(p: { label: string }) {
-  return <div class="card empty"><p class="dim">{p.label}</p></div>;
+/** One kind of part on a computer: what is installed, free space, and a picker that opens right below. */
+function Slot(p: { kind: PartKind; parts: Part[]; max: number | null; empty: string; open: PartKind | null; setOpen: (k: PartKind | null) => void }) {
+  const isOpen = p.open === p.kind;
+  const free = p.max === null ? 0 : p.max - p.parts.length;
+  const label = p.max !== null && p.max > 1 ? `${KIND_NAMES[p.kind]} ${p.parts.length}/${p.max}` : KIND_NAMES[p.kind];
+  return (
+    <section data-testid={`slot-section-${p.kind}`}>
+      <div class="slothead">
+        <h3>{label}</h3>
+        <button class="btn" onClick={() => p.setOpen(isOpen ? null : p.kind)} data-testid={`pick-${p.kind}`}>
+          {isOpen ? 'Close' : p.parts.length === 0 ? 'Pick one' : p.max === 1 ? 'Change' : free > 0 ? 'Add' : 'Replace'}
+        </button>
+      </div>
+      {p.parts.length === 0 && <div class="card empty"><p class="dim">{p.empty}</p></div>}
+      {p.parts.map((x) => <Row key={x.iid} kind={p.kind} part={x} testid={`slot-${p.kind}`} />)}
+      {isOpen && <div class="picker" data-testid={`picker-${p.kind}`}><PartList kind={p.kind} /></div>}
+    </section>
+  );
 }
 
 export function BuildTab() {
   const g = game.value;
+  const [open, setOpen] = useState<PartKind | null>(null);
+  const all = [g.machine, ...g.others].sort((a, b) => a.id - b.id);
   const b = g.machine.build;
   const room = getRoom(g.room);
   const stats = machineStats(g.machine);
@@ -39,6 +59,13 @@ export function BuildTab() {
     <>
       <div class="reason" data-testid="build-status">
         {stats.missing ?? 'This computer boots and is serving customers.'}
+      </div>
+      <div class="chips" data-testid="build-machines">
+        {all.map((m) => (
+          <button key={m.id} class={`chip${m.id === g.machine.id ? ' on' : ''}`} onClick={() => { setOpen(null); dispatch({ type: 'selectMachine', id: m.id }); }} data-testid={`build-machine-${m.id}`}>
+            #{m.id} {m.build.case ? getPart(m.build.case.def).name : 'empty'}
+          </button>
+        ))}
       </div>
       <h2>Room</h2>
       <div class="card">
@@ -72,20 +99,18 @@ export function BuildTab() {
         );
       })}
 
-      <h2>Installed</h2>
-      {b.case ? <Row kind="case" part={b.case} testid="slot-case" /> : <Empty label="No case. Buy one in the Shop." />}
-      {b.board ? <Row kind="board" part={b.board} testid="slot-board" /> : <Empty label="No motherboard." />}
-      {board && <p class="dim">CPUs {b.cpus.length}/{board.sockets} · memory {b.ram.length}/{board.ramSlots} · cards {b.nics.length + b.gpus.length}/{board.cardSlots}</p>}
-      {b.cpus.map((p) => <Row key={p.iid} kind="cpu" part={p} testid="slot-cpu" />)}
-      {b.ram.map((p) => <Row key={p.iid} kind="ram" part={p} testid="slot-ram" />)}
-      {b.nics.map((p) => <Row key={p.iid} kind="nic" part={p} testid="slot-nic" />)}
-      {b.gpus.map((p) => <Row key={p.iid} kind="gpu" part={p} testid="slot-gpu" />)}
-      {kase && <p class="dim">Drives {b.drives.length}/{kase.driveBays}</p>}
-      {b.drives.map((p) => <Row key={p.iid} kind="drive" part={p} testid="slot-drive" />)}
-      {b.psu ? <Row kind="psu" part={b.psu} testid="slot-psu" /> : <Empty label="No power supply." />}
-      {b.cooler ? <Row kind="cooler" part={b.cooler} testid="slot-cooler" /> : <Empty label="No CPU cooler." />}
-      {kase && <p class="dim">Fans {b.fans.length}/{kase.fanMounts}</p>}
-      {b.fans.map((p) => <Row key={p.iid} kind="fan" part={p} testid="slot-fan" />)}
+      <h2>Parts in machine #{g.machine.id}</h2>
+      <p class="dim">Tap Pick, Add or Change on a part to see what fits, what it costs and what it would do. Nothing is bought until you press Buy.</p>
+      <Slot kind="case" parts={b.case ? [b.case] : []} max={1} empty="No case yet." open={open} setOpen={setOpen} />
+      <Slot kind="board" parts={b.board ? [b.board] : []} max={1} empty="No motherboard yet." open={open} setOpen={setOpen} />
+      <Slot kind="cpu" parts={b.cpus} max={board ? board.sockets! : null} empty="No processor." open={open} setOpen={setOpen} />
+      <Slot kind="ram" parts={b.ram} max={board ? board.ramSlots! : null} empty="No memory." open={open} setOpen={setOpen} />
+      <Slot kind="nic" parts={b.nics} max={board ? board.cardSlots! - b.gpus.length : null} empty="No network card." open={open} setOpen={setOpen} />
+      <Slot kind="gpu" parts={b.gpus} max={board ? board.cardSlots! - b.nics.length : null} empty="No graphics card." open={open} setOpen={setOpen} />
+      <Slot kind="drive" parts={b.drives} max={kase ? kase.driveBays! : null} empty="No extra drives (the board has built-in storage)." open={open} setOpen={setOpen} />
+      <Slot kind="psu" parts={b.psu ? [b.psu] : []} max={1} empty="No power supply yet." open={open} setOpen={setOpen} />
+      <Slot kind="cooler" parts={b.cooler ? [b.cooler] : []} max={1} empty="No CPU cooler yet." open={open} setOpen={setOpen} />
+      <Slot kind="fan" parts={b.fans} max={kase ? kase.fanMounts! : null} empty="No case fans." open={open} setOpen={setOpen} />
 
       <h2>Storage</h2>
       {g.inventory.length === 0 && <p class="dim">Nothing in storage. Parts you remove, or that no longer fit, wait here and can be sold.</p>}

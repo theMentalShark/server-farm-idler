@@ -145,3 +145,18 @@ describe('several machines in one room', () => {
     expect(atx(['cpu-std-g0'])).toContain('case-atx');
   });
 });
+
+describe('taking a part out', () => {
+  it('goes to storage and can be installed again', () => {
+    const s = withParts(STOCK);
+    const cpu = s.machine.build.cpus[0];
+    const out = apply(s, { type: 'uninstall', iid: cpu.iid });
+    expect(out.ok).toBe(true);
+    expect(out.state.machine.build.cpus).toHaveLength(0);
+    expect(out.state.inventory.map((p) => p.iid)).toContain(cpu.iid);
+    const back = apply(out.state, { type: 'install', iid: cpu.iid });
+    expect(back.ok).toBe(true);
+    expect(back.state.machine.build.cpus).toHaveLength(1);
+    expect(back.state.inventory.map((p) => p.iid)).not.toContain(cpu.iid);
+  });
+});
