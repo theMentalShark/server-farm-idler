@@ -15,4 +15,5 @@ html = html.replace('</body>', () => `<script type="module">${code}</script>\n  
 
 fs.mkdirSync('release', { recursive: true });
 fs.writeFileSync('release/ServerFarmIdler.html', html);
+fs.writeFileSync('docs/index.html', html); // served by GitHub Pages from the docs folder
 console.log(`release/ServerFarmIdler.html  ${(html.length / 1024).toFixed(1)} kB`);
