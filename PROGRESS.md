@@ -5,7 +5,7 @@ Resume: `cd "E:\Server Farm Idler\game"; git checkout parts-build; npm install; 
 ## State
 Branch `parts-build` (from `main`, not merged, not pushed). It holds:
 - Bug fix: the limit shown (uplink and the others) is now the fullest stage, matching the "X% used" in the boxes (DECISIONS 19).
-- Build sheets (Plan tab), load-based electricity, traffic-based bandwidth, brands (CPU, graphics, drives, water cooling), disk stage, save v4: DECISIONS 39 to 46.
+- Build sheets (Plan tab), load-based electricity, traffic-based bandwidth, brands (CPU, graphics, drives, water cooling), disk stage, save v4: DECISIONS 39 to 50 (47 to 50: several machines per room).
 - Parts redesign: start with $900 and no computer; buy case, board, CPU, RAM, network cards, PSU, cooler and fans; sell parts back at a loss; rent a bigger room for a bigger case; five generations (save v3).
 
 ## Checks
