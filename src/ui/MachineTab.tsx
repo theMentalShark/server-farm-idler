@@ -28,6 +28,40 @@ function ClockControl() {
   );
 }
 
+function MoneyCard() {
+  const d = derived.value;
+  const b = d.bills;
+  const rows: [string, number, string][] = [
+    ['Electricity', b.power, 'power'],
+    ['Rent', b.space, 'space'],
+    ['Bandwidth', b.bandwidth, 'bandwidth'],
+    ['Admin staff', b.staff, 'staff'],
+  ];
+  const worst = [...rows].sort((a, c) => c[1] - a[1])[0];
+  const advice: Record<string, string> = {
+    power: 'Electricity is the biggest bill. The CPUs draw little when idle and a lot when busy, so more customers (marketing) or a lower clock speed help.',
+    space: 'Rent is the biggest bill. A smaller room costs less, but your case has to fit in it.',
+    bandwidth: 'Bandwidth is billed on the traffic you actually send, so it grows with income.',
+    staff: 'The admin for this case costs more than the machine earns. A smaller case needs no admin.',
+  };
+  const losing = d.net < 0;
+  return (
+    <div class={`card moneycard${losing ? ' bad' : ''}`} data-testid="money-card">
+      <div style="flex:1">
+        <h3>Where the money goes</h3>
+        <p class="num">Earning {fmtMoney(d.income)}/s · spending {fmtMoney(b.total)}/s · net <b>{fmtMoney(d.net)}/s</b></p>
+        <p class="dim num">{rows.map(([n, v]) => `${n} ${fmtMoney(v)}`).join(' · ')}</p>
+        {losing && (
+          <p class="nogain" data-testid="losing-why">
+            You are losing money. {d.income < 1e-9 ? 'Nothing is being earned right now. ' : d.demand < 1 ? '' : `Customers want ${d.demand.toFixed(0)} req/s and you serve ${d.throughput.toFixed(0)}. `}
+            {worst[1] > 0 ? advice[worst[2]] : ''}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function MachineTab(p: { go: (t: 'build' | 'shop') => void }) {
   const d = derived.value;
   const g = game.value;
@@ -51,6 +85,7 @@ export function MachineTab(p: { go: (t: 'build' | 'shop') => void }) {
     <>
       <Schematic />
       <div class={`reason ${cls}`} role="status" data-testid="reason">{d.reason}</div>
+      <MoneyCard />
       <ClockControl />
     </>
   );

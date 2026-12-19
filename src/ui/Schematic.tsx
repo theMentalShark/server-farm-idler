@@ -30,17 +30,20 @@ export function Schematic() {
   const fanCount = Math.min(m.build.fans.length, 8);
   const heatColor = m.temp >= 90 ? 'var(--danger)' : m.temp >= 80 ? 'var(--heat)' : 'var(--data)';
   return (
-    <svg class="schematic" viewBox="0 0 360 560" role="img" aria-label="Server schematic">
-      <Box stage="demand" y={8} h={44} title="DEMAND" value={`${fmt(d.demand)} req/s`} sub={`${pct(d.utilisation.demand)} served · marketing ${g.marketing}`} hot={hot === 'demand'} />
+    <svg class="schematic" viewBox="0 0 360 614" role="img" aria-label="Server schematic">
+      <Box stage="demand" y={8} h={44} title="DEMAND" value={`${fmt(d.demand)} req/s`} sub={`${pct(d.utilisation.demand)} served · mkt ${g.marketing}`} hot={hot === 'demand'} />
       <Link y={52} on={flowing} />
-      <Box stage="network" y={62} h={44} title="UPLINK" value={`${fmt(d.uplinkMbps)} Mbps`} sub={`${pct(d.utilisation.network)} used · serves ${fmt(d.networkCap)} req/s`} hot={hot === 'network'} />
+      <Box stage="network" y={62} h={44} title="UPLINK" value={`${fmt(d.uplinkMbps)} Mbps`} sub={`${pct(d.utilisation.network)} used · ${fmt(d.networkCap)} req/s`} hot={hot === 'network'} />
       <Link y={106} on={flowing} />
-      <Box stage="memory" y={116} h={44} title="MEMORY" value={`${d.memoryGB.toFixed(1)} GB`} sub={`${pct(d.utilisation.memory)} used · serves ${fmt(d.memoryCap)} req/s`} hot={hot === 'memory'} />
+      <Box stage="memory" y={116} h={44} title="MEMORY" value={`${d.memoryGB.toFixed(1)} GB`} sub={`${pct(d.utilisation.memory)} used · ${fmt(d.memoryCap)} req/s`} hot={hot === 'memory'} />
+      <Link y={160} on={flowing} />
+      <Box stage="disk" y={170} h={44} title="DRIVES" value={`${g.machine.build.drives.length} drive${g.machine.build.drives.length === 1 ? '' : 's'}${g.machine.build.gpus.length > 0 ? ` · ${g.machine.build.gpus.length} GPU` : ''}`} sub={`${pct(d.utilisation.disk)} used · ${fmt(d.diskCap)} req/s`} hot={hot === 'disk'} />
+      <g transform="translate(0,54)">
       <Link y={160} on={flowing} />
       <g class={`stage${hot === 'compute' ? ' hot' : ''}`} data-stage="compute" data-hot={hot === 'compute' ? '1' : '0'}>
         <rect class="box" x="16" y="170" width="328" height="118" rx="8" />
-        <text x="28" y="188" font-size="11" class="dim">CPU · {d.cores} cores · clock {(d.effClock * 100).toFixed(0)}%</text>
-        <text x="332" y="188" font-size="11" class="dim" text-anchor="end">{pct(d.utilisation.compute)} used · serves {fmt(d.computeCap)} req/s</text>
+        <text x="28" y="188" font-size="11" class="dim">CPU · {d.cores} cores · {(d.effClock * 100).toFixed(0)}%</text>
+        <text x="332" y="188" font-size="11" class="dim" text-anchor="end">{pct(d.utilisation.compute)} used · {fmt(d.computeCap)} req/s</text>
         {slots.map((i) => {
           const x = 28 + (i % 4) * 78;
           const y = 198 + Math.floor(i / 4) * 40;
@@ -96,6 +99,7 @@ export function Schematic() {
           <text x="180" y="270" text-anchor="middle" font-size="11" class="dim">needs to cool below 60°C first</text>
         </g>
       )}
+      </g>
     </svg>
   );
 }

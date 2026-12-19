@@ -3,9 +3,13 @@ import { PARTS, getPart, yearLabel, type PartDef } from '../data/parts';
 import { ROOMS, getRoom } from '../data/rooms';
 import { getJob } from '../data/jobs';
 import { activeEffects, jobLockReason, yearOf } from './effects';
-import { GEN_SCALE_OF, STARTER_COST, STARTER_IDS, buildParts, installReason, place, reconcile, replacedBy, resaleValue, take } from './build';
+import { GEN_SCALE_OF, STARTER_COST, STARTER_IDS, buildParts, emptyBuild, installReason, place, planBuild, reconcile, replacedBy, resaleValue, take } from './build';
+import { KIND_ORDER } from '../data/parts';
 import { clampClock } from './state';
 import type { Action, GameState, Part, Result, UpgradeId } from './types';
+
+export const MAX_SHEETS = 12;
+export const MAX_SHEET_PARTS = 40;
 
 export const hardwareCostMul = (state: GameState) => activeEffects(state).costMul;
 
@@ -155,6 +159,64 @@ export function apply(state: GameState, action: Action): Result<GameState> {
       s = { ...s, money: s.money + gain - price, nextIid: s.nextIid + 1, stats: { ...s.stats, purchases: s.stats.purchases + 1 } };
       return { ok: true, state: installPart(s, part) };
     }
+    case 'sheetNew': {
+      if (state.sheets.length >= MAX_SHEETS) return fail(state, `You can keep ${MAX_SHEETS} build sheets. Delete one first.`);
+      const name = action.name.trim().slice(0, 30) || 'New build';
+      const parts = action.parts ?? [];
+      if (parts.length > MAX_SHEET_PARTS || parts.some((p) => !PARTS.some((d) => d.id === p))) return fail(state, 'That sheet has parts that do not exist.');
+      return { ok: true, state: { ...state, sheets: [...state.sheets, { id: state.nextSheet, name, parts: [...parts] }], nextSheet: state.nextSheet + 1 } };
+    }
+    case 'sheetRename': {
+      if (!state.sheets.some((x) => x.id === action.id)) return fail(state, 'No such sheet.');
+      const name = action.name.trim().slice(0, 30);
+      if (!name) return fail(state, 'A sheet needs a name.');
+      return { ok: true, state: { ...state, sheets: state.sheets.map((x) => (x.id === action.id ? { ...x, name } : x)) } };
+    }
+    case 'sheetDelete':
+      if (!state.sheets.some((x) => x.id === action.id)) return fail(state, 'No such sheet.');
+      return { ok: true, state: { ...state, sheets: state.sheets.filter((x) => x.id !== action.id) } };
+    case 'sheetAdd': {
+      const sh = state.sheets.find((x) => x.id === action.id);
+      if (!sh) return fail(state, 'No such sheet.');
+      const def = PARTS.find((p) => p.id === action.def);
+      if (!def) return fail(state, 'Unknown part.');
+      if (sh.parts.length >= MAX_SHEET_PARTS) return fail(state, 'That sheet is full.');
+      const lock = partLockReason(state, def);
+      if (lock) return fail(state, lock);
+      const plan = planBuild(state, [...sh.parts, def.id]);
+      const problem = plan.problems.filter((p) => p.def === def.id).pop() ?? plan.problems[plan.problems.length - 1];
+      if (plan.problems.length > planBuild(state, sh.parts).problems.length && problem) return fail(state, problem.why);
+      return { ok: true, state: { ...state, sheets: state.sheets.map((x) => (x.id === action.id ? { ...x, parts: [...x.parts, def.id] } : x)) } };
+    }
+    case 'sheetRemove': {
+      const sh = state.sheets.find((x) => x.id === action.id);
+      if (!sh || action.index < 0 || action.index >= sh.parts.length) return fail(state, 'No such part on that sheet.');
+      return { ok: true, state: { ...state, sheets: state.sheets.map((x) => (x.id === action.id ? { ...x, parts: x.parts.filter((_, i) => i !== action.index) } : x)) } };
+    }
+    case 'sheetBuild': {
+      const sh = state.sheets.find((x) => x.id === action.id);
+      if (!sh) return fail(state, 'No such sheet.');
+      if (sh.parts.length === 0) return fail(state, 'That sheet is empty.');
+      const plan = planBuild(state, sh.parts);
+      if (plan.problems.length > 0) return fail(state, plan.problems[0].why);
+      // Take the current machine apart (the parts go to storage and are reused first), then build the sheet.
+      let s: GameState = coolIfDismantled(state, { ...state, inventory: [...state.inventory, ...buildParts(state.machine.build)], machine: { ...state.machine, build: emptyBuild() } });
+      const order = (id: string) => KIND_ORDER.indexOf(getPart(id).kind);
+      for (const id of [...sh.parts].sort((a, b) => order(a) - order(b))) {
+        const def = getPart(id);
+        const stored = s.inventory.find((p) => p.def === id);
+        if (stored) {
+          const why = canInstall(s, def);
+          if (why) return fail(state, `${def.name}: ${why}`);
+          s = installPart(s, stored);
+        } else {
+          const r = apply(s, { type: 'buy', def: id });
+          if (!r.ok) return fail(state, `${def.name}: ${r.reason}`);
+          s = r.state;
+        }
+      }
+      return { ok: true, state: s };
+    }
   }
 }
 
@@ -176,7 +238,7 @@ export function rescue(state: GameState): GameState {
   const total = state.money + ownedParts(state).reduce((a, p) => a + resaleValue(state, p), 0);
   if (total >= STARTER_COST) return state;
   const parts: Part[] = STARTER_IDS.map((id, i) => ({ iid: state.nextIid + i, def: id, paid: 0, at: state.calendar }));
-  let s: GameState = { ...state, nextIid: state.nextIid + parts.length, room: 'closet', inventory: [], machine: { ...state.machine, build: { case: null, board: null, cpus: [], ram: [], nics: [], psu: null, cooler: null, fans: [] } } };
+  let s: GameState = { ...state, nextIid: state.nextIid + parts.length, room: 'closet', inventory: [], machine: { ...state.machine, build: emptyBuild() } };
   for (const p of parts) s = installPart(s, p);
   return { ...s, gen: 0, marketing: 0, stats: { ...s.stats, rescues: s.stats.rescues + 1 } };
 }

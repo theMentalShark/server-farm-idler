@@ -78,7 +78,7 @@ describe('compatibility gives a specific sentence for every incompatible pair', 
   });
   it('every part kind can be refused for some reason a player can read', () => {
     for (const def of PARTS) {
-      const why = installReason({ case: null, board: null, cpus: [], ram: [], nics: [], psu: null, cooler: null, fans: [] }, def, 2);
+      const why = installReason({ case: null, board: null, cpus: [], ram: [], nics: [], gpus: [], drives: [], psu: null, cooler: null, fans: [] }, def, 2);
       if (why) expect(why.length).toBeGreaterThan(10);
     }
     expect(FORM_NAME.itx).toBe('ITX');

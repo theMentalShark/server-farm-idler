@@ -10,13 +10,15 @@ import { JobsTab } from './JobsTab';
 import { MachineTab } from './MachineTab';
 import { BuildTab } from './BuildTab';
 import { ShopTab } from './ShopTab';
+import { PlanTab } from './PlanTab';
 import { away, derived, game, ready, toast } from './store';
 
-export type Tab = 'machine' | 'jobs' | 'build' | 'shop' | 'finance' | 'events' | 'data';
+export type Tab = 'machine' | 'jobs' | 'build' | 'plan' | 'shop' | 'finance' | 'events' | 'data';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'machine', label: 'Machine' },
   { id: 'jobs', label: 'Jobs' },
   { id: 'build', label: 'Build' },
+  { id: 'plan', label: 'Plan' },
   { id: 'shop', label: 'Shop' },
   { id: 'finance', label: 'Finance' },
   { id: 'events', label: 'Events' },
@@ -64,6 +66,7 @@ export function App() {
         {tab === 'machine' && <MachineTab go={setTab} />}
         {tab === 'jobs' && <JobsTab />}
         {tab === 'build' && <BuildTab />}
+        {tab === 'plan' && <PlanTab />}
         {tab === 'shop' && <ShopTab />}
         {tab === 'finance' && <FinanceTab />}
         {tab === 'events' && <EventsTab />}

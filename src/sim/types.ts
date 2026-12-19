@@ -2,7 +2,7 @@ import type { JobId } from '../data/jobs';
 
 export type UpgradeId = 'marketing' | 'fastRestart';
 export type Status = 'running' | 'throttled' | 'shutdown';
-export type Stage = 'demand' | 'network' | 'memory' | 'compute' | 'heat';
+export type Stage = 'demand' | 'network' | 'memory' | 'compute' | 'disk' | 'heat';
 
 /** One bought part. `paid` is what it cost, which is what resale is based on; `at` is the calendar time bought. */
 export interface Part {
@@ -18,6 +18,8 @@ export interface Build {
   cpus: Part[];
   ram: Part[];
   nics: Part[];
+  gpus: Part[];
+  drives: Part[];
   psu: Part | null;
   cooler: Part | null;
   fans: Part[];
@@ -50,6 +52,13 @@ export interface Market {
   nextDriftAt: number;
 }
 
+/** A plan for a computer: a list of part kinds to buy later. Costs nothing until you build it. */
+export interface Sheet {
+  id: number;
+  name: string;
+  parts: string[];
+}
+
 export interface GameState {
   version: number;
   seed: number;
@@ -73,6 +82,8 @@ export interface GameState {
   /** Generation of the last board installed; marketing starts over when it changes. */
   gen: number;
   machine: Machine;
+  sheets: Sheet[];
+  nextSheet: number;
   market: Market;
   events: EventsState;
   stats: { shutdowns: number; purchases: number; sales: number; rescues: number };
@@ -87,7 +98,13 @@ export type Action =
   | { type: 'rentRoom'; room: string }
   | { type: 'buyUpgrade'; id: UpgradeId }
   | { type: 'setClock'; clock: number }
-  | { type: 'setJob'; job: JobId; weight: number };
+  | { type: 'setJob'; job: JobId; weight: number }
+  | { type: 'sheetNew'; name: string; parts?: string[] }
+  | { type: 'sheetRename'; id: number; name: string }
+  | { type: 'sheetDelete'; id: number }
+  | { type: 'sheetAdd'; id: number; def: string }
+  | { type: 'sheetRemove'; id: number; index: number }
+  | { type: 'sheetBuild'; id: number };
 
 export type Result<T> = { ok: true; state: T } | { ok: false; reason: string; state: T };
 
@@ -98,6 +115,7 @@ export interface JobResult {
   networkCap: number;
   memoryCap: number;
   computeCap: number;
+  diskCap: number;
   throughput: number;
   price: number;
   income: number;
@@ -118,6 +136,7 @@ export interface Derived {
   networkCap: number;
   memoryCap: number;
   computeCap: number;
+  diskCap: number;
   throughput: number;
   /** Gross income per second. */
   income: number;
@@ -129,6 +148,10 @@ export interface Derived {
   utilisation: Record<Exclude<Stage, 'heat'>, number>;
   effClock: number;
   powerDraw: number;
+  /** How busy the CPUs are, 0 to 1: power draw follows it. */
+  load: number;
+  /** Network traffic actually sent, in Mbps: bandwidth is billed on it. */
+  trafficMbps: number;
   psuW: number;
   cooling: number;
   ambient: number;

@@ -17,7 +17,7 @@ export const MARKETING_STEP = 1.25; // demand multiplier per marketing level
 export const START_MONEY = 900;
 export const OFFLINE_CAP_SEC = 8 * 3600;
 export const OFFLINE_CHUNK = 1;
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 // Phase 2: calendar, bills, market
 export const START_YEAR = 2000;
@@ -25,8 +25,9 @@ export const SECONDS_PER_YEAR = 540; // 9 real minutes per game year, online onl
 export const SECONDS_PER_MONTH = SECONDS_PER_YEAR / 12;
 export const HOURS_PER_SEC = 8760 / SECONDS_PER_YEAR;
 export const BASE_POWER_PRICE = 0.11; // $/kWh, drifts between 0.08 and 0.15
-export const POWER_BILL_SCALE = 3.5; // makes power about 15 to 20% of income
-export const BW_PER_MBPS_MONTH = 0.5;
+export const POWER_BILL_SCALE = 2.5; // electricity is paid for the watts actually drawn, which depend on how busy the CPU is
+export const LOAD_FLOOR = 0.18; // share of full CPU and GPU power drawn when idle
+export const BW_PER_MBPS_MONTH = 0.5; // charged on the traffic actually sent, not on the size of the uplink
 export const DRIFT_INTERVAL = 10; // seconds between market drift steps
 export const EVENT_WARNING = 20;
 export const EVENT_GAP_MIN = 90;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advance, apply, derive, newGame } from '../src/sim';
-import { STOCK, withParts } from './helpers';
+import { HOT, STOCK, withParts } from './helpers';
 import { catchUp } from '../src/save/offline';
 import { deserialize, exportString, importString, serialize, validate } from '../src/save/save';
 import { createRng } from '../src/util/rng';
@@ -85,7 +85,7 @@ describe('offline catch-up', () => {
   });
 
   it('reports shutdowns that happened while away', () => {
-    let s = { ...withParts(STOCK), lastSavedAt: 1 };
+    let s = { ...withParts(STOCK, HOT), lastSavedAt: 1 };
     s = apply(s, { type: 'setClock', clock: 1.5 }).state;
     const r = catchUp(s, 1 + 1800 * 1000);
     expect(r.summary.shutdowns).toBeGreaterThan(0);

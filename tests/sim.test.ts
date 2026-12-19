@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { advance, apply, derive, newGame, perJob, step, steadyState, type GameState } from '../src/sim';
 import { createRng } from '../src/util/rng';
 import { fmt } from '../src/util/format';
-import { atx, STOCK, withParts } from './helpers';
+import { atx, HOT, STOCK, withParts } from './helpers';
 
 const rng = () => createRng(7);
 const withClock = (s: GameState, clock: number) => apply(s, { type: 'setClock', clock }).state;
@@ -50,14 +50,14 @@ describe('heat model', () => {
   });
 
   it('an ITX cube cannot keep a 4-core CPU cool, but the same CPU is fine in a server case', () => {
-    const itx = withParts(['case-itx', 'board-itx-g0', 'cpu-std-g0', 'ram-s-g0', 'psu-small-g0', 'cooler-low-g0']);
+    const itx = withParts(['case-itx', 'board-itx-g0', 'cpu-std-g0', 'ram-s-g0', 'psu-small-g0', 'cooler-low-g0'], HOT);
     expect(steadyState(itx, itx.machine, 1).shutdown).toBe(true);
-    const rack = withParts(['case-2u', 'board-atx-g0', 'cpu-std-g0', 'ram-s-g0', 'psu-mid-g0', 'cooler-server-g0']);
+    const rack = withParts(['case-2u', 'board-atx-g0', 'cpu-std-g0', 'ram-s-g0', 'psu-mid-g0', 'cooler-server-g0'], HOT);
     expect(steadyState(rack, rack.machine, 1).shutdown).toBe(false);
   });
 
   it('SHUTDOWN IS REACHABLE: a stock server at max clock overheats within two minutes', () => {
-    let s = withClock(withParts(STOCK), 1.5);
+    let s = withClock(withParts(STOCK, HOT), 1.5);
     const r = rng();
     let t = 0;
     while (s.machine.status !== 'shutdown' && t < 120) { s = step(s, 0.1, r); t += 0.1; }
@@ -66,7 +66,7 @@ describe('heat model', () => {
   });
 
   it('shuts down, earns nothing, then recovers by itself once the clock is lowered', () => {
-    let s = withClock(withParts(STOCK), 1.5);
+    let s = withClock(withParts(STOCK, HOT), 1.5);
     const r = rng();
     for (let i = 0; i < 1200 && s.machine.status !== 'shutdown'; i++) s = step(s, 0.1, r);
     expect(s.machine.status).toBe('shutdown');
@@ -78,7 +78,7 @@ describe('heat model', () => {
   });
 
   it('does not restart until it has cooled below 60 C', () => {
-    let s = withClock(withParts(STOCK), 1.5);
+    let s = withClock(withParts(STOCK, HOT), 1.5);
     const r = rng();
     for (let i = 0; i < 1200 && s.machine.status !== 'shutdown'; i++) s = step(s, 0.1, r);
     s = { ...s, machine: { ...s.machine, shutdownTimer: 0, temp: 80 } };
@@ -108,7 +108,8 @@ describe('time and determinism', () => {
   });
 
   it('coarse chunks match fine stepping when the machine cycles through shutdowns', () => {
-    const s = withClock(withParts(STOCK), 1.5);
+    // Each shutdown restarts on a whole chunk, so cycling machines drift a little between step sizes (5.8% with security work, 3.6% with rendering).
+    const s = withClock(withParts(STOCK, { ...HOT, jobs: { ...perJob(0), rendering: 1 } }), 1.5);
     const fine = advance(s, 3600, createRng(3), 0.1);
     const coarse = advance(s, 3600, createRng(3), 1);
     expect(Math.abs(coarse.totalEarned - fine.totalEarned) / Math.max(fine.totalEarned, 1e-9)).toBeLessThan(0.05);

@@ -90,6 +90,14 @@ test('the highlighted bottleneck always matches the real one', async ({ page }) 
 
 test('overclock into shutdown, recover, and keep the build across a reload', async ({ page }) => {
   await build(page);
+  // Power and heat follow the work, so give it plenty of customers and a job that keeps the processors busy.
+  await page.evaluate(() => {
+    window.__sfi.setMoney(1e9);
+    for (let i = 0; i < 30; i++) window.__sfi.act({ type: 'buyUpgrade', id: 'marketing' });
+    window.__sfi.act({ type: 'setJob', job: 'volunteer', weight: 1 });
+    window.__sfi.act({ type: 'setJob', job: 'web', weight: 0 });
+    window.__sfi.setMoney(500);
+  });
   await page.getByTestId('tab-machine').click();
   await page.locator('#clock').fill('1.5');
   await expect(page.getByTestId('clock-prediction')).toContainText('overheat');
@@ -110,7 +118,7 @@ test('overclock into shutdown, recover, and keep the build across a reload', asy
   await page.waitForTimeout(300);
   await page.reload();
   await expect(page.getByTestId('money')).toBeVisible();
-  expect(await money(page)).toBeGreaterThanOrEqual(before);
+  expect(Math.abs((await money(page)) - before)).toBeLessThan(5); // the save kept the money (a little goes on bills)
   expect(await page.evaluate(() => window.__sfi.state.machine.build.cpus.length)).toBe(1);
   expect(await page.evaluate(() => window.__sfi.state.machine.build.fans.length)).toBe(2);
 });
@@ -180,7 +188,7 @@ test('export, bad import leaves the save alone, good import restores it', async 
 test('touch targets are at least 44px and nothing overflows sideways', async ({ page }) => {
   await build(page);
   await page.evaluate(() => window.__sfi.act({ type: 'uninstall', iid: window.__sfi.state.machine.build.fans[0].iid }));
-  for (const tab of ['machine', 'jobs', 'build', 'shop', 'finance', 'events', 'data']) {
+  for (const tab of ['machine', 'jobs', 'build', 'plan', 'shop', 'finance', 'events', 'data']) {
     await page.getByTestId(`tab-${tab}`).click();
     const small = await page.evaluate(() =>
       Array.from(document.querySelectorAll('button, input[type=range]'))
@@ -250,4 +258,59 @@ test('events warn, run, and show on every tab', async ({ page }) => {
   await page.getByTestId('tab-events').click();
   await expect(page.getByTestId('era')).toContainText('Dot-com');
   await expect(page.locator('[data-testid="event-active"], [data-testid="event-pending"]')).toBeVisible();
+});
+
+test('build sheets: plan a computer for free, see what it earns, then build it', async ({ page }) => {
+  await page.getByTestId('tab-plan').click();
+  await expect(page.getByTestId('sheet-summary')).toContainText('Would earn');
+  const money0 = await money(page);
+  // plan a bigger machine on a new sheet without paying
+  await page.getByTestId('sheet-new').click();
+  await page.getByTestId('plan-kind-case').click();
+  await page.getByTestId('plan-add-case-atx').click();
+  await expect(page.getByTestId('sheet-summary')).toContainText('Needs a motherboard');
+  await page.getByTestId('plan-kind-board').click();
+  await page.getByTestId('plan-add-board-atx-g0').click();
+  await expect(page.getByTestId('plan-part-board-itx-g0')).toContainText('one motherboard');
+  await page.getByTestId('plan-kind-cpu').click();
+  await page.getByTestId('plan-add-cpu-std-g0').click();
+  for (const [kind, id] of [['ram', 'ram-m-g0'], ['psu', 'psu-mid-g0'], ['cooler', 'cooler-tower-g0']]) {
+    await page.getByTestId(`plan-kind-${kind}`).click();
+    await page.getByTestId(`plan-add-${id}`).click();
+  }
+  await expect(page.getByTestId('sheet-summary')).toContainText('Would earn');
+  await expect(page.getByTestId('sheet-bills')).toContainText('electricity');
+  expect(await money(page)).toBe(money0); // planning is free
+  expect(await page.evaluate(() => window.__sfi.state.machine.build.case)).toBeNull();
+  await page.getByTestId('sheet-build').click();
+  expect(await page.evaluate(() => window.__sfi.state.machine.build.case.def)).toBe('case-atx');
+  expect(await money(page)).toBeLessThan(money0);
+  await page.getByTestId('tab-machine').click();
+  await expect(page.getByTestId('no-computer')).toHaveCount(0);
+});
+
+test('the Machine tab explains where the money goes, and why it is losing', async ({ page }) => {
+  await build(page, [...STOCK, 'nic-c-g0'], 0);
+  await page.evaluate(() => window.__sfi.act({ type: 'setClock', clock: 1.4 }));
+  await page.getByTestId('tab-machine').click();
+  await expect(page.getByTestId('money-card')).toContainText('Where the money goes');
+  await expect(page.getByTestId('money-card')).toContainText('Electricity');
+  // only customers pay: with no marketing and a busy mix the card still names a biggest cost when net is negative
+  await page.evaluate(() => { window.__sfi.act({ type: 'setJob', job: 'web', weight: 0 }); window.__sfi.act({ type: 'setJob', job: 'volunteer', weight: 1 }); });
+  await expect(page.getByTestId('losing-why')).toBeVisible();
+});
+
+test('graphics cards, drives and water cooling are in the shop with their brands', async ({ page }) => {
+  await page.evaluate(() => window.__sfi.advance(600));
+  await page.getByTestId('tab-shop').click();
+  await page.getByTestId('shop-kind-gpu').click();
+  await expect(page.getByTestId('part-gpu-prism1-g1')).toContainText('Prism');
+  await expect(page.getByTestId('part-gpu-cortex1-g1')).toContainText('Cortex');
+  await page.getByTestId('shop-kind-drive').click();
+  await expect(page.getByTestId('part-drive-s1-g0')).toContainText('Spindle');
+  await expect(page.getByTestId('part-drive-q1-g1')).toContainText('Quartz');
+  await page.getByTestId('shop-kind-cooler').click();
+  await expect(page.getByTestId('part-cooler-glacia-aio-g1')).toContainText('Glacia');
+  await page.getByTestId('shop-kind-cpu').click();
+  await expect(page.getByTestId('part-cpu-a-std-g0')).toContainText('Apex');
 });

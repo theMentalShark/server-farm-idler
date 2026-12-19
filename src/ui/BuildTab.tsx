@@ -66,10 +66,13 @@ export function BuildTab() {
       <h2>Installed</h2>
       {b.case ? <Row kind="case" part={b.case} testid="slot-case" /> : <Empty label="No case. Buy one in the Shop." />}
       {b.board ? <Row kind="board" part={b.board} testid="slot-board" /> : <Empty label="No motherboard." />}
-      {board && <p class="dim">CPUs {b.cpus.length}/{board.sockets} · memory {b.ram.length}/{board.ramSlots} · cards {b.nics.length}/{board.cardSlots}</p>}
+      {board && <p class="dim">CPUs {b.cpus.length}/{board.sockets} · memory {b.ram.length}/{board.ramSlots} · cards {b.nics.length + b.gpus.length}/{board.cardSlots}</p>}
       {b.cpus.map((p) => <Row key={p.iid} kind="cpu" part={p} testid="slot-cpu" />)}
       {b.ram.map((p) => <Row key={p.iid} kind="ram" part={p} testid="slot-ram" />)}
       {b.nics.map((p) => <Row key={p.iid} kind="nic" part={p} testid="slot-nic" />)}
+      {b.gpus.map((p) => <Row key={p.iid} kind="gpu" part={p} testid="slot-gpu" />)}
+      {kase && <p class="dim">Drives {b.drives.length}/{kase.driveBays}</p>}
+      {b.drives.map((p) => <Row key={p.iid} kind="drive" part={p} testid="slot-drive" />)}
       {b.psu ? <Row kind="psu" part={b.psu} testid="slot-psu" /> : <Empty label="No power supply." />}
       {b.cooler ? <Row kind="cooler" part={b.cooler} testid="slot-cooler" /> : <Empty label="No CPU cooler." />}
       {kase && <p class="dim">Fans {b.fans.length}/{kase.fanMounts}</p>}

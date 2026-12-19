@@ -145,14 +145,14 @@ function netCost(s: GameState, actions: Action[]): number {
 
 const ownedMap = (s: GameState) => new Map([...buildParts(s.machine.build), ...s.inventory].map((p) => [p.iid, p]));
 const available = (s: GameState, kind: PartKind): PartDef[] => PARTS.filter((p) => p.kind === kind && yearOf(s) >= p.year);
-const weakness = (d: PartDef) => (d.kind === 'ram' ? d.gb! : d.kind === 'nic' ? d.mbps! : d.kind === 'cpu' ? d.cores! * d.perCore! : d.cool ?? 0);
+const weakness = (d: PartDef) => (d.kind === 'ram' ? d.gb! : d.kind === 'nic' ? d.mbps! : d.kind === 'cpu' ? d.cores! * d.perCore! : d.kind === 'gpu' ? d.gpuPerf! : d.kind === 'drive' ? d.mbs! : d.cool ?? 0);
 const SINGLE_KINDS = new Set<PartKind>(['psu', 'cooler']);
 
 /** One-part moves: add to a free slot, or replace the weakest part of a full set, or swap the power supply or cooler. */
 function singleMoves(s: GameState): Action[][] {
   const out: Action[][] = [];
   const b = s.machine.build;
-  for (const kind of ['cpu', 'ram', 'nic', 'psu', 'cooler', 'fan'] as PartKind[]) {
+  for (const kind of ['cpu', 'ram', 'nic', 'gpu', 'drive', 'psu', 'cooler', 'fan'] as PartKind[]) {
     const installed = buildParts(b).filter((p) => getPart(p.def).kind === kind);
     for (const d of available(s, kind)) {
       const direct = canInstall(s, d);

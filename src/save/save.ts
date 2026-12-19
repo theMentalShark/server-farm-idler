@@ -1,4 +1,5 @@
-import { AMBIENT, SAVE_VERSION, START_MONEY } from '../data/constants';
+import { AMBIENT, BASE_BILLING_PER_REQ, SAVE_VERSION, START_MONEY } from '../data/constants';
+import { STARTER_IDS } from '../sim/build';
 import { RESTART_DELAYS } from '../data/upgrades';
 import { isPartId } from '../data/parts';
 import { ROOMS } from '../data/rooms';
@@ -54,6 +55,21 @@ MIGRATIONS[2] = (raw) => {
   };
 };
 
+// v3 -> v4: graphics cards, drives, build sheets. Saves that came through the old tier migration kept a request price
+// ten times too low, so the base price is reset to the current one (the market drift is kept).
+MIGRATIONS[3] = (raw) => {
+  const bd = ((raw.machine ?? {}) as Json).build as Json | undefined;
+  const mk = (raw.market ?? {}) as Json;
+  return {
+    ...raw,
+    version: 4,
+    machine: { ...(raw.machine as Json), build: { ...(bd ?? {}), gpus: [], drives: [] } },
+    market: { ...mk, billingPerReq: BASE_BILLING_PER_REQ },
+    sheets: [{ id: 1, name: 'Starter build', parts: [...STARTER_IDS] }],
+    nextSheet: 2,
+  };
+};
+
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isObj = (x: unknown): x is Json => typeof x === 'object' && x !== null && !Array.isArray(x);
 
@@ -86,7 +102,11 @@ export function validate(raw: Json): { ok: true; state: GameState } | { ok: fals
   const bd = m.build;
   if (!isObj(bd)) return bad('build');
   for (const k of ['case', 'board', 'psu', 'cooler']) if (bd[k] !== null && !goodPart(bd[k])) return bad(`part ${k}`);
-  for (const k of ['cpus', 'ram', 'nics', 'fans']) if (!Array.isArray(bd[k]) || !(bd[k] as unknown[]).every(goodPart)) return bad(`parts ${k}`);
+  for (const k of ['cpus', 'ram', 'nics', 'gpus', 'drives', 'fans']) if (!Array.isArray(bd[k]) || !(bd[k] as unknown[]).every(goodPart)) return bad(`parts ${k}`);
+  if (!Array.isArray(raw.sheets) || raw.sheets.length > 12 || !isNum(raw.nextSheet)) return bad('sheets');
+  for (const sh of raw.sheets as unknown[]) {
+    if (!isObj(sh) || !isNum(sh.id) || typeof sh.name !== 'string' || sh.name.length > 30 || !Array.isArray(sh.parts) || sh.parts.length > 40 || !sh.parts.every(isPartId)) return bad('sheet');
+  }
   if (!Array.isArray(raw.inventory) || !(raw.inventory as unknown[]).every(goodPart)) return bad('inventory');
   if (!isNum(raw.nextIid) || !Number.isInteger(raw.nextIid) || raw.nextIid < 1) return bad('part counter');
   if (typeof raw.room !== 'string' || !ROOMS.some((r) => r.id === raw.room)) return bad('room');

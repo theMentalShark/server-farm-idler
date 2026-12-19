@@ -2,7 +2,7 @@ import {
   AMBIENT, BASE_BILLING_PER_REQ, BASE_POWER_PRICE, CLOCK_MAX, CLOCK_MIN, DRIFT_INTERVAL,
   SAVE_VERSION, START_MONEY,
 } from '../data/constants';
-import { emptyBuild } from './build';
+import { STARTER_IDS, emptyBuild } from './build';
 import { JOBS, type JobId } from '../data/jobs';
 import type { GameState, Machine } from './types';
 
@@ -31,6 +31,8 @@ export function newGame(seed = 1): GameState {
     restart: 0,
     gen: 0,
     machine: newMachine(),
+    sheets: [{ id: 1, name: 'Starter build', parts: [...STARTER_IDS] }],
+    nextSheet: 2,
     market: { billingPerReq: BASE_BILLING_PER_REQ, priceMul: perJob(1), powerPrice: BASE_POWER_PRICE, nextDriftAt: DRIFT_INTERVAL },
     events: { active: null, pending: null, nextAt: 300, history: [] },
     stats: { shutdowns: 0, purchases: 0, sales: 0, rescues: 0 },

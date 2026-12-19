@@ -34,7 +34,7 @@ function runSeed(seed: number, verbose: boolean): string[] {
   let s: GameState = newGame(seed);
   const purchases: Purchase[] = [];
   const samples: { t: number; net: number }[] = [];
-  const share: Record<string, number> = { demand: 0, network: 0, memory: 0, compute: 0, heat: 0 };
+  const share: Record<string, number> = { demand: 0, network: 0, memory: 0, compute: 0, disk: 0, heat: 0 };
   const jobTime: Record<string, number> = {};
   const powerShare: { inc: number; pow: number }[] = GENS.map(() => ({ inc: 0, pow: 0 }));
   const tierAt: number[] = [];
@@ -113,7 +113,7 @@ function runSeed(seed: number, verbose: boolean): string[] {
       break;
     }
   }
-  for (const st of ['demand', 'network', 'memory', 'compute']) {
+  for (const st of ['demand', 'network', 'memory', 'compute', 'disk']) {
     const frac = share[st] / total;
     if (frac > 0.7) failures.push(`${st} is the bottleneck ${(frac * 100).toFixed(0)}% of the run (limit 70%)`);
     if (frac === 0) failures.push(`${st} was never the bottleneck`);

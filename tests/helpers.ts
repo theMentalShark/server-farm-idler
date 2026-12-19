@@ -44,3 +44,6 @@ export const ranking = (s: GameState) =>
     .join('>');
 
 export const during = (s: GameState, id: string): GameState => ({ ...s, events: { ...s.events, active: { id, endsAt: 1e9 } } });
+
+/** Settings that keep the CPUs busy all the time (heavy demand on a compute-bound job), so power and heat are at their worst. */
+export const HOT = { marketing: 30, jobs: { ...perJob(0), security: 1 } } as Partial<GameState>;

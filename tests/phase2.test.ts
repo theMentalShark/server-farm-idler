@@ -14,7 +14,7 @@ import { atx, bestSingleJob, during, ranking, STOCK, withParts } from './helpers
 void _unused;
 const R = (n: number, id: string) => Array(n).fill(id) as string[];
 const BUILDS = {
-  cpuStarved: atx(['cpu-lite-g0', ...R(4, 'ram-l-g0'), ...R(3, 'nic-c-g0'), 'psu-mid-g0', 'cooler-tower-g0']),
+  cpuStarved: atx(['cpu-lite-g0', ...R(4, 'ram-l-g0'), ...R(2, 'nic-c-g0'), ...R(2, 'drive-s2-g0'), 'psu-mid-g0', 'cooler-tower-g0']),
   memStarved: atx(['cpu-std-g0', 'ram-s-g0', ...R(3, 'nic-c-g0'), 'psu-mid-g0', 'cooler-tower-g0']),
   netStarved: atx(['cpu-std-g0', ...R(4, 'ram-l-g0'), 'psu-mid-g0', 'cooler-tower-g0']),
   balanced: atx(['cpu-std-g0', ...R(3, 'ram-l-g0'), 'nic-b-g0', 'nic-b-g0', 'psu-mid-g0', 'cooler-tower-g0', ...R(4, 'fan-g0')]),
@@ -63,7 +63,7 @@ describe('events change the best choice', () => {
   it('every event changes the ranking of at least two choices (jobs, clock or purchases)', () => {
     const order = (s: GameState) => candidates(s, bestPlan(s), 5).filter((c) => Number.isFinite(c.payback)).sort((x, y) => x.payback - y.payback).slice(0, 4).map((c) => c.label).join('>');
     // Web hosting is limited by customers here (47 req/s), so a rush of web visitors lifts it above storage.
-    const web = grown(atx(['cpu-lite-g0', ...R(4, 'ram-m-g0'), 'nic-b-g0', 'psu-mid-g0', 'cooler-tower-g0', ...R(4, 'fan-g0')]), 2);
+    const web = grown(atx(['cpu-lite-g0', ...R(2, 'ram-m-g0'), 'nic-b-g0', ...R(2, 'drive-s2-g0'), 'psu-mid-g0', 'cooler-tower-g0', ...R(4, 'fan-g0')]), 2);
     const small = grown(atx(['cpu-std-g0', ...R(2, 'ram-m-g0'), 'nic-b-g0', 'psu-mid-g0', 'cooler-tower-g0', ...R(2, 'fan-g0')]));
     const changed: Record<string, boolean> = {
       'crypto-boom': ranking(during(balanced(), 'crypto-boom')) !== ranking(balanced()),
@@ -240,7 +240,7 @@ describe('saves from before the parts system', () => {
     const r = migrate(v1);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.state.version).toBe(3);
+    expect(r.state.version).toBe(4);
     expect(r.state.money).toBe(900);
     expect(r.state.machine.clock).toBe(1.2);
     expect(derive(r.state).missing).toBe('Needs a case.');
